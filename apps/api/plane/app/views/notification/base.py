@@ -42,7 +42,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
                 workspace__slug=self.kwargs.get("slug"),
                 receiver_id=self.request.user.id,
             )
-            .select_related("workspace", "project", "triggered_by", "receiver")
+            .select_related("workspace", "project", "triggered_by__avatar_asset", "receiver")
         )
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
@@ -73,7 +73,7 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
                     output_field=BooleanField(),
                 )
             )
-            .select_related("workspace", "project", "triggered_by", "receiver")
+            .select_related("workspace", "project", "triggered_by__avatar_asset", "receiver")
             .order_by("snoozed_till", "-created_at")
         )
 

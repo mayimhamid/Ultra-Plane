@@ -34,6 +34,8 @@ export const NotificationsSidebarRoot = observer(function NotificationsSidebarRo
     currentSelectedNotificationId,
     unreadNotificationsCount,
     loader,
+    failedWorkspaceSlug,
+    getNotifications,
     notificationIdsByWorkspaceId,
     currentNotificationTab,
     setCurrentNotificationTab,
@@ -116,6 +118,16 @@ export const NotificationsSidebarRoot = observer(function NotificationsSidebarRo
               <ContentWrapper variant={ERowVariant.HUGGING}>
                 <NotificationCardListRoot workspaceSlug={workspaceSlug.toString()} workspaceId={workspace?.id} />
               </ContentWrapper>
+            ) : failedWorkspaceSlug === workspace.slug ? (
+              <div className="flex h-full items-center justify-center px-4">
+                <button
+                  type="button"
+                  className="text-body-sm-medium text-accent-primary"
+                  onClick={() => void getNotifications(workspace.slug).catch(() => undefined)}
+                >
+                  Could not load notifications. Retry
+                </button>
+              </div>
             ) : (
               <div className="relative flex h-full w-full items-center justify-center">
                 <NotificationEmptyState currentNotificationTab={currentNotificationTab} />

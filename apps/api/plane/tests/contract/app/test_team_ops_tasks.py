@@ -8,6 +8,8 @@
 from datetime import timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework import status
 
@@ -82,6 +84,24 @@ def make_flow(workspace, project, *groups):
 
 @pytest.mark.contract
 class TestTasks:
+    def test_query_count_does_not_grow_with_unassigned_loggers(self, member_client, workspace, project, member, colleague):
+        first = issue(workspace, project, "First")
+        assign(workspace, project, first, member)
+        spend(workspace, colleague, first, 20)
+        with CaptureQueriesContext(connection) as first_queries:
+            assert member_client.get(api(workspace), {"mine": "1", "status": "open"}).status_code == 200
+
+        second = issue(workspace, project, "Second")
+        assign(workspace, project, second, member)
+        spend(workspace, colleague, second, 45)
+        with CaptureQueriesContext(connection) as second_queries:
+            response = member_client.get(api(workspace), {"mine": "1", "status": "open"})
+
+        assert len(second_queries) == len(first_queries)
+        rows = {row["id"]: row for row in response.data["results"]}
+        assert rows[first.id]["seconds"] == 1200
+        assert rows[second.id]["seconds"] == 2700
+
     def test_one_shape_with_project_state_and_people(self, member_client, workspace, project, member):
         task = issue(workspace, project, "Fix login")
         assign(workspace, project, task, member)

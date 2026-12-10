@@ -65,10 +65,10 @@ export class WorkdayService extends APIService {
     workspaceSlug: string,
     params: { from: string; to: string; user?: string }
   ): Promise<TWorkSession[]> {
-    return this.get(`${this.base(workspaceSlug)}/work-sessions/`, { params })
+    return this.get(`${this.base(workspaceSlug)}/work-sessions/`, { params, timeout: 12_000 })
       .then((response) => response?.data?.results)
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response?.data ?? error;
       });
   }
 
@@ -82,10 +82,10 @@ export class WorkdayService extends APIService {
   }
 
   async getTasks(workspaceSlug: string, params: TTaskParams): Promise<TTasks> {
-    return this.get(`${this.base(workspaceSlug)}/tasks/`, { params })
+    return this.get(`${this.base(workspaceSlug)}/tasks/`, { params, timeout: 12_000 })
       .then((response) => response?.data)
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response?.data ?? error;
       });
   }
 

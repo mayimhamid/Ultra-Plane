@@ -12,7 +12,7 @@ stage in the project's flow.
 from django.db.models import Count, Q, Sum
 
 # Module imports
-from plane.db.models import Issue, IssueAssignee, ModuleIssue, Project, ProjectMember
+from plane.db.models import Issue, IssueAssignee, ModuleIssue, Project, ProjectMember, User
 from plane.team_ops.models import DayReportEntry, Flow, FlowStageModule
 from plane.team_ops.services.day_reports import issue_progress
 
@@ -76,17 +76,23 @@ def task_list(workspace, user, is_admin, params):
     everyone = ids + [child.id for child in children]
 
     assignees = {}
-    for row in IssueAssignee.objects.filter(issue_id__in=everyone).select_related("assignee"):
-        assignees.setdefault(row.issue_id, []).append(row.assignee)
+    for row in IssueAssignee.objects.filter(issue_id__in=everyone).select_related("assignee__avatar_asset"):
+        assignees.setdefault(row.issue_id, {})[row.assignee_id] = row.assignee
 
     # Time comes from the Day Reports: what each person reported on each task (rows count as "sessions").
     spent = {}
+    other_people = set()
+    parent_ids = set(ids)
     for row in (
         DayReportEntry.objects.filter(report__workspace=workspace, issue_id__in=everyone)
         .values("issue_id", "report__user_id")
         .annotate(minutes=Sum("minutes"), rows=Count("id"))
     ):
-        spent[(row["issue_id"], row["report__user_id"])] = ((row["minutes"] or 0) * 60, row["rows"])
+        issue_id, user_id = row["issue_id"], row["report__user_id"]
+        spent.setdefault(issue_id, {})[user_id] = ((row["minutes"] or 0) * 60, row["rows"])
+        if issue_id in parent_ids and user_id not in assignees.get(issue_id, {}):
+            other_people.add(user_id)
+    loggers = User.objects.select_related("avatar_asset").in_bulk(other_people)
     progress = issue_progress(everyone)
 
     flows = _flow_index({issue.project_id for issue in issues} | {child.project_id for child in children})
@@ -125,7 +131,7 @@ def task_list(workspace, user, is_admin, params):
             "name": issue.name,
             "project": {"id": issue.project_id, "name": issue.project.name, "identifier": issue.project.identifier},
             "state": {"name": issue.state.name, "group": issue.state.group} if issue.state_id else None,
-            "assignees": [_person(person) for person in assignees.get(issue.id, [])],
+            "assignees": [_person(person) for person in assignees.get(issue.id, {}).values()],
             "flows": flow_chips(issue),
             # Planned time and Speedy / On time / OverTime, from all the Day Report time on it.
             "plan": progress[issue.id].payload() if issue.id in progress else None,
@@ -141,11 +147,13 @@ def task_list(workspace, user, is_admin, params):
         seconds = 0
         sessions = 0
         branches = []
-        for person in assignees.get(issue.id, []):
-            person_seconds, person_sessions = spent.get((issue.id, person.id), (0, 0))
+        assigned = assignees.get(issue.id, {})
+        logged = spent.get(issue.id, {})
+        stage = ", ".join(stages_of(issue)) or None
+        for person in assigned.values():
+            person_seconds, person_sessions = logged.get(person.id, (0, 0))
             seconds += person_seconds
             sessions += person_sessions
-            stage = ", ".join(stages_of(issue)) or None
             branches.append(
                 {
                     "kind": "person",
@@ -157,25 +165,21 @@ def task_list(workspace, user, is_admin, params):
                 }
             )
         # People who logged time on the task without being assigned are branches too.
-        known = {person.id for person in assignees.get(issue.id, [])}
-        for (issue_id, user_id), (person_seconds, person_sessions) in spent.items():
-            if issue_id == issue.id and user_id not in known:
-                from plane.db.models import User
-
-                other = User.objects.filter(pk=user_id).first()
-                if other is not None:
-                    seconds += person_seconds
-                    sessions += person_sessions
-                    branches.append(
-                        {
-                            "kind": "person",
-                            "user": _person(other),
-                            "seconds": person_seconds,
-                            "sessions": person_sessions,
-                            "stage": None,
-                            "done": False,
-                        }
-                    )
+        for user_id, (person_seconds, person_sessions) in logged.items():
+            other = loggers.get(user_id) if user_id not in assigned else None
+            if other is not None:
+                seconds += person_seconds
+                sessions += person_sessions
+                branches.append(
+                    {
+                        "kind": "person",
+                        "user": _person(other),
+                        "seconds": person_seconds,
+                        "sessions": person_sessions,
+                        "stage": None,
+                        "done": False,
+                    }
+                )
         forks = [{"kind": "sub", **lite(child)} for child in by_parent.get(issue.id, [])] + branches
         row.update({"seconds": seconds, "sessions": sessions, "forks": forks})
         rows.append(row)

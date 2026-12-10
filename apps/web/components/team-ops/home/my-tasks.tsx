@@ -12,6 +12,7 @@ import { ChevronDown, ListTodo, Search } from "lucide-react";
 import { WorkdayService, formatMinutes, planLabel } from "@plane/services";
 import type { TTask } from "@plane/types";
 import { cn } from "@plane/utils";
+import { useUser } from "@/hooks/store/user";
 // components
 import { VERDICT_COLOR, VerdictBadge } from "../day-report/verdict-badge";
 import { PersonAvatar } from "../hub/person-avatar";
@@ -111,7 +112,8 @@ const matches = (task: TTask, query: string) =>
 export const MyTasks = observer(function MyTasks({ workspaceSlug }: { workspaceSlug: string }) {
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<string[]>([]);
-  const { data } = useSWR(`TEAM_OPS_MY_TASKS_${workspaceSlug}`, () =>
+  const { data: user } = useUser();
+  const { data, error, mutate } = useSWR(user?.id ? `TEAM_OPS_MY_TASKS_${workspaceSlug}_${user.id}` : null, () =>
     workdayService.getTasks(workspaceSlug, { mine: "1", status: "open" })
   );
   const tasks: TTask[] = data?.results ?? [];
@@ -123,12 +125,16 @@ export const MyTasks = observer(function MyTasks({ workspaceSlug }: { workspaceS
     setClosed((now) => (now.includes(key) ? now.filter((k) => k !== key) : [...now, key]));
 
   return (
-    <section aria-label="My tasks" className="flex flex-col rounded-lg border border-subtle bg-surface-1">
+    <section
+      aria-label="My tasks"
+      aria-busy={!data && !error}
+      className="flex flex-col rounded-lg border border-subtle bg-surface-1"
+    >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-5 py-3">
         <h2 className="flex items-center gap-2 text-body-md-medium text-primary">
           <ListTodo className="size-4 text-accent-primary" aria-hidden />
           My tasks
-          <span className="text-caption-sm-regular text-tertiary">{tasks.length} open</span>
+          {data ? <span className="text-caption-sm-regular text-tertiary">{tasks.length} open</span> : null}
         </h2>
         {tasks.length > 5 ? (
           <label className="flex min-h-8 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 text-body-xs-regular text-secondary">
@@ -143,9 +149,23 @@ export const MyTasks = observer(function MyTasks({ workspaceSlug }: { workspaceS
           </label>
         ) : null}
       </header>
-      {shown.length === 0 ? (
+      {!data ? (
+        error ? (
+          <button
+            type="button"
+            className="self-start px-5 py-6 text-body-sm-medium text-accent-primary"
+            onClick={() => void mutate()}
+          >
+            Could not load tasks. Retry
+          </button>
+        ) : (
+          <p className="px-5 py-6 text-body-sm-regular text-tertiary" role="status">
+            Loading…
+          </p>
+        )
+      ) : shown.length === 0 ? (
         <p className="px-5 py-6 text-body-sm-regular text-tertiary">
-          {!data ? "Loading..." : tasks.length === 0 ? "Nothing open is assigned to you." : "No task matches."}
+          {tasks.length === 0 ? "Nothing open is assigned to you." : "No task matches."}
         </p>
       ) : (
         groups
