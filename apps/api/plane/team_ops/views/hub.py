@@ -4,6 +4,7 @@
 
 # Django imports
 from django.utils import timezone
+from django.db.models import Prefetch, Q
 from django.utils.dateparse import parse_datetime
 
 # Third party imports
@@ -15,12 +16,13 @@ from rest_framework.response import Response
 from plane.app.permissions import allow_permission
 from plane.app.views.base import BaseAPIView
 from plane.db.models import User, Workspace
-from plane.team_ops.models import HubAttachment, HubMention, HubMessage
+from plane.team_ops.models import HubAttachment, HubMention, HubMessage, HubReaction
 from plane.team_ops.services import doc_pages, hub, hub_files
 from plane.team_ops.services.access import CALENDAR_ROLES, CalendarAccess, calendar_user_ids
 from plane.team_ops.services.time_entry import parse_uuid
 
-PAGE_SIZE = 100
+PAGE_SIZE = 50
+CHANGE_BATCH_SIZE = 200
 
 
 def person(user):
@@ -99,11 +101,12 @@ class HubChannelListEndpoint(BaseAPIView):
     def get(self, request, slug):
         """The channels of the teams and projects the caller belongs to, with what is unread."""
         workspace = Workspace.objects.get(slug=slug)
-        if not CalendarAccess(request.user, workspace).is_calendar_user:
+        access = CalendarAccess(request.user, workspace)
+        if not access.is_calendar_user:
             return _forbidden()
         channels = list(hub.channels_of(workspace, request.user))
         unread = hub.unread_counts(request.user, channels)
-        is_admin = CalendarAccess(request.user, workspace).is_admin
+        is_admin = access.is_admin
         results = [_channel_payload(channel, unread[channel.id], request.user, is_admin) for channel in channels]
         results.sort(key=lambda row: (row["kind"], row["name"].lower()))
         mentions = HubMention.objects.filter(
@@ -118,7 +121,11 @@ class HubChannelDetailEndpoint(BaseAPIView):
         """A channel with the people who can be tagged in it."""
         workspace = Workspace.objects.get(slug=slug)
         channel = hub.get_channel(workspace, pk, request.user)
-        members = User.objects.filter(pk__in=hub.channel_member_ids(channel)).order_by("display_name")
+        members = (
+            User.objects.filter(pk__in=hub.channel_member_ids(channel))
+            .select_related("avatar_asset")
+            .order_by("display_name")
+        )
         payload = _channel_payload(channel, 0, request.user, CalendarAccess(request.user, workspace).is_admin)
         payload["members"] = [person(member) for member in members]
         return Response(payload)
@@ -128,8 +135,12 @@ class HubMessageListEndpoint(BaseAPIView):
     def _messages(self, channel):
         return (
             HubMessage.objects.filter(channel=channel)
-            .select_related("author")
-            .prefetch_related("mentions__user", "attachments", "reactions__user")
+            .select_related("author__avatar_asset")
+            .prefetch_related(
+                Prefetch("mentions", queryset=HubMention.objects.select_related("user__avatar_asset")),
+                "attachments",
+                Prefetch("reactions", queryset=HubReaction.objects.select_related("user")),
+            )
         )
 
     @allow_permission(CALENDAR_ROLES, level="WORKSPACE")
@@ -145,7 +156,16 @@ class HubMessageListEndpoint(BaseAPIView):
             stamp = parse_datetime(since)
             if stamp is None:
                 raise ParseError(detail="since must be a date and time.")
-            changed = list(queryset.filter(updated_at__gt=stamp).order_by("created_at")[: PAGE_SIZE * 2])
+            later = Q(updated_at__gt=stamp)
+            after_id = request.query_params.get("after_id")
+            if after_id:
+                later |= Q(updated_at=stamp, id__gt=parse_uuid(after_id, "after_id"))
+            changed = list(
+                queryset.filter(later, updated_at__lte=now).order_by("updated_at", "id")[: CHANGE_BATCH_SIZE + 1]
+            )
+            more = len(changed) > CHANGE_BATCH_SIZE
+            if more:
+                changed.pop()
             if any(m.author_id != request.user.id and m.created_at > stamp for m in changed):
                 hub.mark_read(channel, request.user)
                 HubMention.objects.filter(user=request.user, message__channel=channel, read_at__isnull=True).update(
@@ -155,16 +175,22 @@ class HubMessageListEndpoint(BaseAPIView):
                 {
                     "results": [_message_payload(m, request.user) for m in changed],
                     "has_more": False,
-                    "server_time": now,
+                    "server_time": changed[-1].updated_at if more else now,
+                    "after_id": changed[-1].id if more else None,
                 }
             )
         before = request.query_params.get("before")
         if before:
-            anchor = queryset.filter(pk=parse_uuid(before, "before")).first()
+            anchor = (
+                HubMessage.objects.filter(channel=channel, pk=parse_uuid(before, "before"))
+                .values_list("created_at", "id")
+                .first()
+            )
             if anchor is None:
                 raise ParseError(detail="Unknown message.")
-            queryset = queryset.filter(created_at__lt=anchor.created_at)
-        page = list(queryset.order_by("-created_at")[: PAGE_SIZE + 1])
+            created_at, anchor_id = anchor
+            queryset = queryset.filter(Q(created_at__lt=created_at) | Q(created_at=created_at, id__lt=anchor_id))
+        page = list(queryset.order_by("-created_at", "-id")[: PAGE_SIZE + 1])
         has_more = len(page) > PAGE_SIZE
         page = list(reversed(page[:PAGE_SIZE]))
         if not before:

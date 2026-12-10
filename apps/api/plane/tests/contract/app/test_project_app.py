@@ -6,9 +6,12 @@ import pytest
 from rest_framework import status
 import uuid
 from django.utils import timezone
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from plane.db.models import (
     Project,
+    Issue,
     ProjectMember,
     ProjectUserProperty,
     State,
@@ -307,6 +310,22 @@ class TestProjectAPIGet(TestProjectBase):
         assert len(data) == 1
         assert data[0]["name"] == "Detailed Project"
         assert data[0]["description"] == "A detailed test project"
+
+    @pytest.mark.django_db
+    def test_project_list_does_not_query_each_sequence(self, session_client, workspace, create_user):
+        project = Project.objects.create(name="With work", identifier="WW", workspace=workspace)
+        empty = Project.objects.create(name="Empty", identifier="EM", workspace=workspace)
+        for candidate in (project, empty):
+            ProjectMember.objects.create(project=candidate, member=create_user, role=20)
+        Issue.objects.create(name="First work item", project=project, workspace=workspace)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = session_client.get(self.get_project_url(workspace.slug, details=True))
+
+        assert response.status_code == 200
+        values = {item["identifier"]: item["next_work_item_sequence"] for item in response.json()}
+        assert values == {"EM": 1, "WW": 2}
+        assert sum("issue_sequences" in query["sql"] for query in queries) == 1
 
     @pytest.mark.django_db
     def test_retrieve_project_success(self, session_client, workspace, create_user):

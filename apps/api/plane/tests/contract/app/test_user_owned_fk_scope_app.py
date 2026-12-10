@@ -135,3 +135,13 @@ class TestUserAssetOwner:
         create_user.refresh_from_db()
         assert create_user.avatar_asset_id == new_avatar.id
         assert FileAsset.all_objects.get(pk=previous.pk).is_deleted is True
+
+    def test_avatar_redirect_cache_expires_before_the_signature(self, client, create_user):
+        avatar = _asset(create_user, FileAsset.EntityTypeContext.USER_AVATAR)
+        FileAsset.objects.filter(pk=avatar.pk).update(is_uploaded=True)
+        with patch("plane.app.views.asset.v2.S3Storage") as storage:
+            storage.return_value.signed_url_expiration = 120
+            storage.return_value.generate_presigned_url.return_value = "https://example.test/avatar.webp"
+            response = client.get(avatar.asset_url)
+        assert response.status_code == 302
+        assert response["Cache-Control"] == "private, max-age=60"

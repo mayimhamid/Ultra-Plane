@@ -30,6 +30,7 @@ from plane.db.models import (
     UserFavorite,
     DeployBoard,
     Intake,
+    IssueSequence,
     Project,
     ProjectIdentifier,
     ProjectMember,
@@ -102,7 +103,15 @@ class ProjectViewSet(BaseViewSet):
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def list_detail(self, request, slug):
         fields = [field for field in request.GET.get("fields", "").split(",") if field]
-        projects = self.get_queryset().order_by("sort_order", "name")
+        latest_sequence = (
+            IssueSequence.objects.filter(project_id=OuterRef("pk")).order_by("-sequence").values("sequence")[:1]
+        )
+        projects = (
+            self.get_queryset()
+            .select_related("cover_image_asset")
+            .annotate(latest_work_item_sequence=Subquery(latest_sequence))
+            .order_by("sort_order", "name")
+        )
         if WorkspaceMember.objects.filter(
             member=request.user,
             workspace__slug=slug,

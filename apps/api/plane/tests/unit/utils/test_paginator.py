@@ -3,7 +3,9 @@
 # See the LICENSE file for details.
 
 import pytest
+from django.db import connection
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from rest_framework.exceptions import ParseError
 from rest_framework.request import Request
 
@@ -13,6 +15,7 @@ from plane.utils.paginator import (
     Cursor,
     CursorResult,
     GroupedOffsetPaginator,
+    OffsetPaginator,
     SubGroupedOffsetPaginator,
 )
 
@@ -240,3 +243,12 @@ class TestGroupedPageSize:
             seen += [r["id"] for r in rows]
         assert len(set(seen)) == 6
         assert not result.next.has_results
+
+    def test_count_queryset_is_never_loaded_as_model_instances(self, issues):
+        count_scope = issues.filter(priority="high")
+        paginator = OffsetPaginator(issues, total_count_queryset=count_scope)
+        with CaptureQueriesContext(connection) as queries:
+            result = paginator.get_result(limit=1)
+        assert result.hits == 3 and result.next.has_results
+        assert len(queries) == 2
+        assert all("COUNT(" in query["sql"].upper() for query in queries)

@@ -157,7 +157,8 @@ class OffsetPaginator:
         if cursor.value != limit and cursor.is_prev:
             results = results[-(limit + 1) :]
 
-        total_count = self.total_count_queryset.count() if self.total_count_queryset else queryset.count()
+        count_queryset = self.total_count_queryset if self.total_count_queryset is not None else queryset
+        total_count = count_queryset.count()
 
         # Check if there are more results available after the current page
 
@@ -279,7 +280,7 @@ class GroupedOffsetPaginator(OffsetPaginator):
 
         # Optionally, calculate the total count and max_hits if needed
         # This might require adjustments based on specific use cases
-        if results:
+        if results.exists():
             max_hits = math.ceil(
                 queryset.values(self.group_by_field_name)
                 .annotate(count=Count("id", filter=self.count_filter, distinct=True))
@@ -482,7 +483,7 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
 
         # Optionally, calculate the total count and max_hits if needed
         # This might require adjustments based on specific use cases
-        if results:
+        if results.exists():
             max_hits = math.ceil(
                 queryset.values(self.group_by_field_name)
                 .annotate(count=Count("id", filter=self.count_filter, distinct=True))
@@ -675,6 +676,7 @@ class BasePaginator:
         sub_group_by_fields=None,
         count_filter=None,
         total_count_queryset=None,
+        count_from_results=False,
         **paginator_kwargs,
     ):
         """Paginate the request"""
@@ -726,6 +728,7 @@ class BasePaginator:
             results = on_results(cursor_result.results)
         else:
             results = cursor_result.results
+        count = len(results) if count_from_results else len(cursor_result)
 
         if group_by_field_name:
             results = paginator.process_results(results=results)
@@ -746,7 +749,7 @@ class BasePaginator:
                 "prev_cursor": str(cursor_result.prev),
                 "next_page_results": cursor_result.next.has_results,
                 "prev_page_results": cursor_result.prev.has_results,
-                "count": cursor_result.__len__(),
+                "count": count,
                 "total_pages": cursor_result.max_hits,
                 "total_results": cursor_result.hits,
                 "extra_stats": extra_stats,

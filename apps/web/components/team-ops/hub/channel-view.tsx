@@ -1098,7 +1098,18 @@ export const ChannelView = observer(function ChannelView({ workspaceSlug, channe
             </p>
           ) : null}
           {hub.isLoading ? <p className="px-4 py-2 text-body-sm-regular text-tertiary">Loading messages...</p> : null}
-          {!hub.isLoading && shown.length === 0 ? (
+          {hub.error ? (
+            <p role="alert" className="px-4 py-6 text-center text-body-sm-regular text-tertiary">
+              Could not load messages.{" "}
+              <button
+                type="button"
+                className="font-medium text-accent-primary underline"
+                onClick={() => void hub.reloadMessages().catch(() => {})}
+              >
+                Try again
+              </button>
+            </p>
+          ) : !hub.isLoading && shown.length === 0 ? (
             <p className="px-4 py-6 text-center text-body-sm-regular text-tertiary">No messages yet. Say hello.</p>
           ) : null}
           {shown.map((message, index) => {

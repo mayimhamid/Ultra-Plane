@@ -32,15 +32,17 @@ type Props = { person: THubPerson; size?: "sm" | "md"; className?: string };
 
 /** A round profile picture, or the person's initials on their color when there is none. */
 export function PersonAvatar({ person, size = "md", className }: Props) {
-  const [broken, setBroken] = useState(false);
-  const src = person.avatar_url && !broken ? getFileURL(person.avatar_url) : undefined;
+  const [brokenUrl, setBrokenUrl] = useState<string>();
+  const src = person.avatar_url ? getFileURL(person.avatar_url) : undefined;
   const box = size === "sm" ? "size-6 text-[10px]" : "size-8 text-[12px]";
-  return src ? (
+  return src && src !== brokenUrl ? (
     <img
       src={src}
       alt=""
       aria-hidden
-      onError={() => setBroken(true)}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBrokenUrl(src)}
       className={cn("shrink-0 rounded-full object-cover", box, className)}
     />
   ) : (

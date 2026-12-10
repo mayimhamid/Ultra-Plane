@@ -552,8 +552,12 @@ class StaticFileAssetEndpoint(BaseAPIView):
             disposition="inline",
             content_type=asset.attributes.get("type"),
         )
-        # Redirect to the signed URL
-        return HttpResponseRedirect(signed_url)
+        # Avatar URLs get a new asset ID when the user replaces the picture.
+        response = HttpResponseRedirect(signed_url)
+        if asset.entity_type == FileAsset.EntityTypeContext.USER_AVATAR:
+            max_age = min(300, max(0, storage.signed_url_expiration // 2))
+            response["Cache-Control"] = f"private, max-age={max_age}"
+        return response
 
 
 class AssetRestoreEndpoint(BaseAPIView):

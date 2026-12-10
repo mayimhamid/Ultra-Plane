@@ -143,7 +143,10 @@ class HubMessage(BaseModel):
         verbose_name_plural = "Hub Messages"
         db_table = "tops_hub_message"
         ordering = ("-created_at",)
-        indexes = [models.Index(fields=["channel", "created_at"], name="tops_hm_channel_created_idx")]
+        indexes = [
+            models.Index(fields=["channel", "created_at"], name="tops_hm_channel_created_idx"),
+            models.Index(fields=["channel", "updated_at", "id"], name="tops_hm_channel_updated_idx"),
+        ]
 
     def __str__(self):
         return f"{self.channel_id} {self.author_id}"
