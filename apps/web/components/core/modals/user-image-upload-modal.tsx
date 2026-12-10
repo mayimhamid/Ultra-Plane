@@ -27,7 +27,7 @@ import { EFileAssetType } from "@plane/types";
 import { getAssetIdFromUrl, getFileURL, checkURLValidity } from "@plane/utils";
 // services
 import { FileService } from "@/services/file.service";
-import { optimizeAvatar } from "@/lib/optimize-avatar";
+import { optimizeAvatar } from "@/lib/optimize-image";
 const fileService = new FileService();
 
 type Props = {

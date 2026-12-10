@@ -50,6 +50,7 @@ export interface IProject extends IPartialProject {
   cover_image?: string;
   // only for rendering the cover image
   readonly cover_image_url?: string;
+  readonly cover_image_preset?: number | null;
   default_assignee?: IUser | string | null;
   default_state?: string | null;
   description?: string;
