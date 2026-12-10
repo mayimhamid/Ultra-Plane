@@ -10,6 +10,7 @@ import useSWR from "swr";
 // plane imports
 import { FlowService, HubExtraService, HubService } from "@plane/services";
 import type { THubMessage, THubMessagePayload } from "@plane/types";
+import { useUser } from "@/hooks/store/user";
 
 const hubService = new HubService();
 
@@ -27,13 +28,14 @@ export const useHubChannels = (workspaceSlug: string) => {
 };
 
 // Messages of a page, and how often the open channel asks for what changed.
-const MESSAGE_POLL_MS = 5000;
+const MESSAGE_POLL_MS = 2000;
+const PIN_POLL_MS = 20000;
 
 /** Keeps a channel's messages in order: new ones are added, changed ones (edited, deleted) replaced. */
 const merge = (current: THubMessage[], incoming: THubMessage[]) => {
   const byId = new Map(current.map((message) => [message.id, message]));
   incoming.forEach((message) => byId.set(message.id, message));
-  return sortBy([...byId.values()], (message) => message.created_at);
+  return sortBy([...byId.values()], ["created_at", "id"]);
 };
 
 /**
@@ -41,50 +43,73 @@ const merge = (current: THubMessage[], incoming: THubMessage[]) => {
  * only the newest page, older pages when asked (scrolling up), and then polls for what changed since the last look.
  */
 export const useHubChannel = (workspaceSlug: string, channelId: string | null, onRead: () => void) => {
-  const { data: channel } = useSWR(channelId && `TEAM_OPS_HUB_CHANNEL_${channelId}`, () =>
+  const { data: user } = useUser();
+  const scope = user?.id && channelId ? `${workspaceSlug}_${user.id}_${channelId}` : null;
+  const { data: channel } = useSWR(scope && `TEAM_OPS_HUB_CHANNEL_${scope}`, () =>
     hubService.getChannel(workspaceSlug, channelId!)
   );
+  const {
+    data: latestPage,
+    error,
+    isValidating,
+    mutate: reloadMessages,
+  } = useSWR(scope && `TEAM_OPS_HUB_MESSAGES_${scope}`, () => hubService.listMessages(workspaceSlug, channelId!), {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+  });
   const [messages, setMessages] = useState<THubMessage[] | undefined>(undefined);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const since = useRef<string | null>(null);
+  const since = useRef<{ time: string; afterId?: string } | null>(null);
   const current = useRef<string | null>(channelId);
+  const polling = useRef(false);
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
 
-  // The newest page when the channel opens (it marks the channel read on the server).
+  // Reopen a channel from the in-memory page and fetch the latest messages in parallel.
   useEffect(() => {
     current.current = channelId;
     setMessages(undefined);
     setHasMore(false);
-    setError(null);
     since.current = null;
-    if (!channelId) return;
-    const load = async () => {
-      try {
-        const page = await hubService.listMessages(workspaceSlug, channelId);
-        if (current.current !== channelId) return;
-        setMessages(page.results);
-        setHasMore(page.has_more);
-        since.current = page.server_time;
-        onReadRef.current();
-      } catch (failure) {
-        if (current.current === channelId) setError(failure ?? true);
-      }
+    return () => {
+      current.current = null;
     };
-    void load();
-  }, [workspaceSlug, channelId]);
+  }, [scope, channelId]);
+
+  useEffect(() => {
+    // Show the cached page while the fetch runs, then start polling from the fresh cursor.
+    if (!latestPage || isValidating || error) return;
+    if (!since.current) {
+      setMessages((list) => (list ? merge(latestPage.results, list) : latestPage.results));
+      setHasMore(latestPage.has_more);
+      since.current = { time: latestPage.server_time };
+    }
+    onReadRef.current();
+  }, [latestPage, isValidating, error]);
 
   /** What changed since the last look; cheap, so it runs often while the page is visible. */
   const poll = useCallback(async () => {
-    if (!channelId || !since.current) return;
-    const page = await hubService.listMessages(workspaceSlug, channelId, undefined, since.current);
-    if (current.current !== channelId) return;
-    since.current = page.server_time;
-    if (page.results.length > 0) {
-      setMessages((list) => merge(list ?? [], page.results));
-      onReadRef.current();
+    if (!channelId || !since.current || polling.current) return;
+    polling.current = true;
+    try {
+      let changed = false;
+      // Bound catch-up work per tick and resume from the last delivered message on the next one.
+      for (let batch = 0; batch < 3; batch += 1) {
+        const { time, afterId } = since.current;
+        // oxlint-disable-next-line no-await-in-loop -- Each page supplies the cursor for the next page.
+        const page = await hubService.listMessages(workspaceSlug, channelId, undefined, time, afterId);
+        if (current.current !== channelId) return;
+        since.current = { time: page.server_time, afterId: page.after_id ?? undefined };
+        if (page.results.length > 0) {
+          setMessages((list) => merge(list ?? [], page.results));
+          changed = true;
+        }
+        if (!page.after_id) break;
+      }
+      if (changed) onReadRef.current();
+    } finally {
+      polling.current = false;
     }
   }, [workspaceSlug, channelId]);
 
@@ -120,18 +145,17 @@ export const useHubChannel = (workspaceSlug: string, channelId: string | null, o
     async (payload: THubMessagePayload) => {
       const message = await hubService.postMessage(workspaceSlug, channelId!, payload);
       setMessages((list) => merge(list ?? [], [message]));
-      await poll().catch(() => undefined);
       return message;
     },
-    [workspaceSlug, channelId, poll]
+    [workspaceSlug, channelId]
   );
 
   const edit = useCallback(
     async (messageId: string, body: string) => {
-      await hubService.editMessage(workspaceSlug, messageId, body);
-      await poll();
+      const message = await hubService.editMessage(workspaceSlug, messageId, body);
+      setMessages((list) => merge(list ?? [], [message]));
     },
-    [workspaceSlug, poll]
+    [workspaceSlug]
   );
 
   const react = useCallback(
@@ -145,9 +169,9 @@ export const useHubChannel = (workspaceSlug: string, channelId: string | null, o
   // The pinned messages, first pinned first. They are asked for apart from the messages, so a pin that is older
   // than the loaded page is still there; a pin or an unpin by anyone shows up within a few seconds.
   const { data: pins, mutate: refreshPins } = useSWR(
-    channelId && `TEAM_OPS_HUB_PINS_${channelId}`,
+    scope && `TEAM_OPS_HUB_PINS_${scope}`,
     () => hubService.listPins(workspaceSlug, channelId!),
-    { refreshInterval: MESSAGE_POLL_MS * 2 }
+    { refreshInterval: PIN_POLL_MS }
   );
 
   const pin = useCallback(
@@ -181,7 +205,7 @@ export const useHubChannel = (workspaceSlug: string, channelId: string | null, o
 
   return {
     channel,
-    messages,
+    messages: error ? undefined : (messages ?? latestPage?.results),
     hasMore,
     isLoadingOlder,
     loadOlder,
@@ -190,6 +214,7 @@ export const useHubChannel = (workspaceSlug: string, channelId: string | null, o
     pin,
     addMessages,
     error,
+    reloadMessages,
     isLoading: messages === undefined && !error,
     send,
     edit,

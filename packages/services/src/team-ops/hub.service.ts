@@ -56,14 +56,15 @@ export class HubService extends APIService {
     workspaceSlug: string,
     channelId: string,
     before?: string,
-    since?: string
-  ): Promise<{ results: THubMessage[]; has_more: boolean; server_time: string }> {
+    since?: string,
+    afterId?: string
+  ): Promise<{ results: THubMessage[]; has_more: boolean; server_time: string; after_id?: string | null }> {
     return this.get(`${this.base(workspaceSlug)}/channels/${channelId}/messages/`, {
-      params: since ? { since } : before ? { before } : {},
+      params: since ? { since, after_id: afterId } : before ? { before } : {},
     })
       .then((response) => response?.data)
       .catch((error) => {
-        throw error?.response?.data;
+        throw error?.response?.data ?? error;
       });
   }
 

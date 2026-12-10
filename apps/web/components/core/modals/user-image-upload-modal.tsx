@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import { useDropzone } from "react-dropzone";
 // plane imports
@@ -27,6 +27,7 @@ import { EFileAssetType } from "@plane/types";
 import { getAssetIdFromUrl, getFileURL, checkURLValidity } from "@plane/utils";
 // services
 import { FileService } from "@/services/file.service";
+import { optimizeAvatar } from "@/lib/optimize-avatar";
 const fileService = new FileService();
 
 type Props = {
@@ -41,8 +42,19 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
   const { handleRemove, isOpen, onClose, onSuccess, value } = props;
   // states
   const [image, setImage] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string>();
   const [isRemoving, setIsRemoving] = useState(false);
   const [isImageUploading, setIsImageUploading] = useState(false);
+
+  useEffect(() => {
+    if (!image) {
+      setPreview(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
 
   const onDrop = (acceptedFiles: File[]) => setImage(acceptedFiles[0]);
 
@@ -69,7 +81,7 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
           entity_identifier: "",
           entity_type: EFileAssetType.USER_AVATAR,
         },
-        image
+        await optimizeAvatar(image)
       );
       onSuccess(asset_url);
       setImage(null);
@@ -138,8 +150,8 @@ export const UserImageUploadModal = observer(function UserImageUploadModal(props
                           Edit
                         </button>
                         <img
-                          src={image ? URL.createObjectURL(image) : value ? getFileURL(value) : ""}
-                          alt="image"
+                          src={preview ?? (value ? getFileURL(value) : undefined)}
+                          alt="Profile preview"
                           className="absolute top-0 left-0 h-full w-full rounded-md object-cover"
                         />
                       </>

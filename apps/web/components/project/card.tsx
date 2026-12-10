@@ -8,6 +8,7 @@ import React, { useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { Link as RouteLink } from "react-router";
 import {
   DeleteOutline,
   LinkOutline,
@@ -212,9 +213,10 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
           archive={false}
         />
       )}
-      <Link
+      <RouteLink
         ref={projectCardRef}
-        href={`/${workspaceSlug}/projects/${project.id}/issues`}
+        to={`/${workspaceSlug}/projects/${project.id}/issues/`}
+        prefetch={isMemberOfProject && !isArchived ? "intent" : "none"}
         onClick={(e) => {
           if (!isMemberOfProject || isArchived) {
             e.preventDefault();
@@ -234,6 +236,8 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
           <CoverImage
             src={project.cover_image_url}
             alt={project.name}
+            loading="lazy"
+            decoding="async"
             className="absolute top-0 left-0 h-full w-full rounded-t"
           />
 
@@ -388,7 +392,7 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
             )}
           </div>
         </div>
-      </Link>
+      </RouteLink>
     </>
   );
 });

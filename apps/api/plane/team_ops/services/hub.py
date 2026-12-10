@@ -13,7 +13,7 @@ import re
 
 # Django imports
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.utils import timezone
 
 # Third party imports
@@ -125,17 +125,9 @@ def can_post(channel, user, is_admin):
 
 def channels_of(workspace, user):
     """The channels of the teams and projects the person belongs to, created the first time they are needed."""
-    channel_for_kind(workspace, HubChannel.Kind.GENERAL)
-    channel_for_kind(workspace, HubChannel.Kind.NEWS)
-    for team in OpsTeam.objects.filter(workspace=workspace, members__user=user):
-        channel_for_team(workspace, team)
-    for member in ProjectMember.objects.filter(workspace=workspace, member=user, is_active=True).select_related(
-        "project"
-    ):
-        channel_for_project(workspace, member.project)
     team_ids = OpsTeamMember.objects.filter(user=user, team__workspace=workspace).values("team_id")
     project_ids = ProjectMember.objects.filter(workspace=workspace, member=user, is_active=True).values("project_id")
-    return (
+    channels = (
         HubChannel.objects.filter(workspace=workspace)
         .filter(
             Q(team_id__in=team_ids)
@@ -146,17 +138,44 @@ def channels_of(workspace, user):
         )
         .select_related("team", "project", "dm_a", "dm_b")
     )
+    existing = list(channels)
+    kinds = {channel.kind for channel in existing}
+    teams = {channel.team_id for channel in existing}
+    projects = {channel.project_id for channel in existing}
+    missing = [
+        HubChannel(workspace=workspace, kind=kind)
+        for kind in (HubChannel.Kind.GENERAL, HubChannel.Kind.NEWS)
+        if kind not in kinds
+    ]
+    missing.extend(
+        HubChannel(workspace=workspace, kind=HubChannel.Kind.TEAM, team_id=team_id)
+        for team_id in team_ids.exclude(team_id__in=teams - {None}).values_list("team_id", flat=True)
+    )
+    missing.extend(
+        HubChannel(workspace=workspace, kind=HubChannel.Kind.PROJECT, project_id=project_id)
+        for project_id in project_ids.exclude(project_id__in=projects - {None}).values_list("project_id", flat=True)
+    )
+    if not missing:
+        return existing
+    HubChannel.objects.bulk_create(missing, ignore_conflicts=True)
+    return list(channels.all())
 
 
 def unread_counts(user, channels):
     """`{channel_id: number of messages by others since the person last read}`."""
-    reads = {row.channel_id: row.last_read_at for row in HubReadState.objects.filter(user=user, channel__in=channels)}
-    counts = {}
-    for channel in channels:
-        queryset = HubMessage.objects.filter(channel=channel, is_deleted=False).exclude(author=user)
-        if channel.id in reads:
-            queryset = queryset.filter(created_at__gt=reads[channel.id])
-        counts[channel.id] = queryset.count()
+    counts = dict.fromkeys((channel.id for channel in channels), 0)
+    read_at = HubReadState.objects.filter(user=user, channel_id=OuterRef("channel_id")).values("last_read_at")[:1]
+    unread = (
+        HubMessage.objects.filter(channel_id__in=counts, is_deleted=False)
+        .exclude(author=user)
+        .alias(read_at=Subquery(read_at))
+        .filter(Q(read_at__isnull=True) | Q(created_at__gt=F("read_at")))
+        .order_by()
+        .values("channel_id")
+        .annotate(count=Count("id"))
+        .values_list("channel_id", "count")
+    )
+    counts.update(unread)
     return counts
 
 
