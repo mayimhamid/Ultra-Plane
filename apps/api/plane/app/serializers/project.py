@@ -25,6 +25,7 @@ from plane.db.models import (
 from plane.utils.content_validator import (
     validate_html_content,
 )
+from plane.utils.project_cover import get_legacy_project_cover_preset
 
 
 class ProjectSerializer(BaseSerializer):
@@ -120,8 +121,12 @@ class ProjectListSerializer(DynamicBaseSerializer):
     anchor = serializers.CharField(read_only=True)
     members = serializers.SerializerMethodField()
     cover_image_url = serializers.CharField(read_only=True)
+    cover_image_preset = serializers.SerializerMethodField()
     inbox_view = serializers.BooleanField(read_only=True, source="intake_view")
     next_work_item_sequence = serializers.SerializerMethodField()
+
+    def get_cover_image_preset(self, obj):
+        return get_legacy_project_cover_preset(obj.cover_image_asset) if obj.cover_image_asset_id else None
 
     def get_members(self, obj):
         project_members = getattr(obj, "members_list", None)

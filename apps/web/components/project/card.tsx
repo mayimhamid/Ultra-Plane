@@ -42,6 +42,7 @@ import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+import { getProjectCoverPreviewURL } from "@/helpers/cover-image.helper";
 // local imports
 import { CoverImage } from "@/components/common/cover-image";
 import { DeleteProjectModal } from "./delete-project-modal";
@@ -234,7 +235,7 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
           <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/60 to-transparent" />
 
           <CoverImage
-            src={project.cover_image_url}
+            src={getProjectCoverPreviewURL(project.cover_image_url, project.cover_image_preset)}
             alt={project.name}
             loading="lazy"
             decoding="async"

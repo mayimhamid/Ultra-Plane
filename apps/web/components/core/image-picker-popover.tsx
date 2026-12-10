@@ -25,6 +25,7 @@ import { Loader } from "@plane/blocks/skeleton";
 import { STATIC_COVER_IMAGES, getCoverImageDisplayURL } from "@/helpers/cover-image.helper";
 // hooks
 import { useInstance } from "@/hooks/store/use-instance";
+import { optimizeProjectCover } from "@/lib/optimize-image";
 // services
 import { FileService } from "@/services/file.service";
 
@@ -91,7 +92,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
   const enabledTabs = useMemo(() => tabOptions.filter((tab) => tab.isEnabled), [tabOptions]);
 
   const { data: unsplashImages, error: unsplashError } = useSWR(
-    `UNSPLASH_IMAGES_${searchParams}`,
+    isOpen && hasUnsplashConfigured ? `UNSPLASH_IMAGES_${searchParams}` : null,
     () => fileService.getUnsplashImages(searchParams),
     {
       revalidateOnFocus: false,
@@ -117,7 +118,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
   };
 
   const handleSubmit = async () => {
-    if (!image) return;
+    if (!image || (!isProfileCover && !workspaceSlug)) return;
     setIsImageUploading(true);
 
     const uploadCallback = (url: string) => {
@@ -147,15 +148,14 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
           });
         });
     } else {
-      if (!workspaceSlug) return;
       await fileService
         .uploadWorkspaceAsset(
-          workspaceSlug.toString(),
+          String(workspaceSlug),
           {
             entity_identifier: projectId?.toString() ?? "",
             entity_type: EFileAssetType.PROJECT_COVER,
           },
-          image
+          await optimizeProjectCover(image)
         )
         .then((res) => uploadCallback(res.asset_url))
         .catch((error) => {
@@ -220,7 +220,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
                                 <Controller
                                   control={control}
                                   name={"search" as FieldPath<TFieldValues>}
-                                  render={({ field: { value, ref } }) => (
+                                  render={({ field: { value: searchValue, ref } }) => (
                                     <InputGroup size="2xl">
                                       <Input
                                         size="2xl"
@@ -233,7 +233,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
                                             setSearchParams(formData.search);
                                           }
                                         }}
-                                        value={value}
+                                        value={searchValue}
                                         onChange={(e) => setFormData({ ...formData, search: e.target.value })}
                                         ref={ref}
                                         placeholder="Search for images"
@@ -252,24 +252,24 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
                               {unsplashImages ? (
                                 unsplashImages.length > 0 ? (
                                   <div className="grid grid-cols-4 gap-4">
-                                    {unsplashImages.map((image) => (
+                                    {unsplashImages.map((photo) => (
                                       <button
                                         type="button"
-                                        key={image.id}
+                                        key={photo.id}
                                         className="relative col-span-2 aspect-video md:col-span-1"
                                         aria-label={
-                                          image.alt_description
-                                            ? `Select image: ${image.alt_description}`
+                                          photo.alt_description
+                                            ? `Select image: ${photo.alt_description}`
                                             : "Select image"
                                         }
                                         onClick={() => {
                                           setIsOpen(false);
-                                          onChange(image.urls.regular);
+                                          onChange(photo.urls.regular);
                                         }}
                                       >
                                         <img
-                                          src={image.urls.small}
-                                          alt={image.alt_description}
+                                          src={photo.urls.small}
+                                          alt=""
                                           className="absolute top-0 left-0 h-full w-full cursor-pointer rounded-sm object-cover"
                                         />
                                       </button>
@@ -306,7 +306,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
                             >
                               <img
                                 src={imageUrl}
-                                alt={`Cover image ${index + 1}`}
+                                alt=""
                                 className="absolute top-0 left-0 h-full w-full cursor-pointer rounded-sm object-cover transition-opacity hover:opacity-80"
                               />
                             </button>
@@ -334,7 +334,7 @@ function ImagePickerPopoverComponent<TFieldValues extends FieldValues = FieldVal
                                 <>
                                   <img
                                     src={image ? URL.createObjectURL(image) : getCoverImageDisplayURL(value, "")}
-                                    alt="image"
+                                    alt="Cover preview"
                                     className="h-full w-full rounded-lg object-cover"
                                   />
                                 </>
