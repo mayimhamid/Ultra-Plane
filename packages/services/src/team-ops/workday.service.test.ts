@@ -98,7 +98,7 @@ describe("WorkdayService", () => {
     await service.listTasks("acme", { ...range, user: "u2" });
     await service.getTeamflow("acme", { status: "delivered", team: "t1" });
 
-    expect(get).toHaveBeenNthCalledWith(1, `${BASE}/work-sessions/`, { params: range });
+    expect(get).toHaveBeenNthCalledWith(1, `${BASE}/work-sessions/`, { params: range, timeout: 12_000 });
     expect(get).toHaveBeenNthCalledWith(2, `${BASE}/work-tasks/`, { params: { ...range, user: "u2" } });
     expect(get).toHaveBeenNthCalledWith(3, `${BASE}/teamflow/`, { params: { status: "delivered", team: "t1" } });
   });
@@ -114,7 +114,19 @@ describe("WorkdayService tasks", () => {
       total: 0,
     });
 
-    expect(get).toHaveBeenCalledWith(`${BASE}/tasks/`, { params: { project: "p1", status: "open", mine: "1" } });
+    expect(get).toHaveBeenCalledWith(`${BASE}/tasks/`, {
+      params: { project: "p1", status: "open", mine: "1" },
+      timeout: 12_000,
+    });
+  });
+
+  it("preserves network errors so Home can show a retry state", async () => {
+    const service = new WorkdayService("http://api.test");
+    const networkError = new Error("Request timed out");
+    vi.spyOn(service, "get").mockRejectedValue(networkError);
+
+    await expect(service.getTasks("acme", { mine: "1" })).rejects.toBe(networkError);
+    await expect(service.listSessions("acme", { from: "2027-01-01", to: "2027-01-07" })).rejects.toBe(networkError);
   });
 
   it("asks for the relation graph of a module", async () => {

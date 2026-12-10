@@ -44,22 +44,24 @@ export const NotificationsRoot = observer(function NotificationsRoot({ workspace
     notificationLiteByNotificationId(currentSelectedNotificationId);
 
   // fetching workspace work item properties
-  useWorkspaceIssueProperties(workspaceSlug);
+  useWorkspaceIssueProperties(currentSelectedNotificationId ? workspaceSlug : undefined);
 
   // fetch workspace notifications
-  const notificationMutation =
-    currentWorkspace && notificationIdsByWorkspaceId(currentWorkspace.id)
-      ? ENotificationLoader.MUTATION_LOADER
-      : ENotificationLoader.INIT_LOADER;
-  const notificationLoader =
-    currentWorkspace && notificationIdsByWorkspaceId(currentWorkspace.id)
-      ? ENotificationQueryParamType.CURRENT
-      : ENotificationQueryParamType.INIT;
+  const hasCachedNotifications =
+    currentWorkspace?.slug === workspaceSlug && currentWorkspace
+      ? Boolean(notificationIdsByWorkspaceId(currentWorkspace.id))
+      : false;
   useSWR(
-    currentWorkspace?.slug ? `WORKSPACE_NOTIFICATION_${currentWorkspace?.slug}` : null,
-    currentWorkspace?.slug
-      ? () => getNotifications(currentWorkspace?.slug, notificationMutation, notificationLoader)
-      : null
+    workspaceSlug ? `WORKSPACE_NOTIFICATION_${workspaceSlug}` : null,
+    workspaceSlug
+      ? () =>
+          getNotifications(
+            workspaceSlug,
+            hasCachedNotifications ? ENotificationLoader.MUTATION_LOADER : ENotificationLoader.INIT_LOADER,
+            hasCachedNotifications ? ENotificationQueryParamType.CURRENT : ENotificationQueryParamType.INIT
+          )
+      : null,
+    { revalidateOnFocus: false }
   );
 
   // fetching user project member info

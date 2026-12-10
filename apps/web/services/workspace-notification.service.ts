@@ -38,6 +38,7 @@ export class WorkspaceNotificationService extends APIService {
     try {
       const { data } = await this.get(`/api/workspaces/${workspaceSlug}/users/notifications/`, {
         params,
+        timeout: 12_000,
       });
       return data || undefined;
     } catch (error) {

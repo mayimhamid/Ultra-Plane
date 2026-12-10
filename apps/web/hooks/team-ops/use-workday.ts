@@ -14,6 +14,13 @@ const workdayService = new WorkdayService();
 // After the last notification came into view, how long to wait before they are marked read.
 const SEEN_DELAY_MS = 400;
 
+export const useWorkSessions = (workspaceSlug: string, userId: string | undefined, from: string, to: string) => {
+  const rangeKey = userId ? `${workspaceSlug}_${userId}_${from}_${to}` : null;
+  return useSWR(rangeKey && `TEAM_OPS_SESSIONS_${rangeKey}`, () =>
+    workdayService.listSessions(workspaceSlug, { user: userId, from, to })
+  );
+};
+
 /** Finished work and time per work item for a range of days, and the action that finishes work. */
 export const useWorkday = (workspaceSlug: string, userId: string | undefined, from: string, to: string) => {
   const rangeKey = userId ? `${workspaceSlug}_${userId}_${from}_${to}` : null;
@@ -21,9 +28,7 @@ export const useWorkday = (workspaceSlug: string, userId: string | undefined, fr
     data: sessions,
     isLoading: isSessionsLoading,
     mutate: mutateSessions,
-  } = useSWR(rangeKey && `TEAM_OPS_SESSIONS_${rangeKey}`, () =>
-    workdayService.listSessions(workspaceSlug, { user: userId, from, to })
-  );
+  } = useWorkSessions(workspaceSlug, userId, from, to);
   const { data: tasks, mutate: mutateTasks } = useSWR(rangeKey && `TEAM_OPS_TASKS_${rangeKey}`, () =>
     workdayService.listTasks(workspaceSlug, { user: userId, from, to })
   );

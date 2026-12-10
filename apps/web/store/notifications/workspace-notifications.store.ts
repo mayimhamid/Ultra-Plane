@@ -33,6 +33,7 @@ type TNotificationQueryParamType = ENotificationQueryParamType;
 export interface IWorkspaceNotificationStore {
   // observables
   loader: TNotificationLoader;
+  failedWorkspaceSlug: string | undefined;
   unreadNotificationsCount: TUnreadNotificationsCount;
   notifications: Record<string, INotification>; // notification_id -> notification
   currentNotificationTab: TNotificationTab;
@@ -62,9 +63,11 @@ export interface IWorkspaceNotificationStore {
 
 export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
   // constants
-  paginatedCount = 300;
+  paginatedCount = 30;
+  private latestListRequest = 0;
   // observables
   loader: TNotificationLoader = undefined;
+  failedWorkspaceSlug: string | undefined = undefined;
   unreadNotificationsCount: TUnreadNotificationsCount = {
     total_unread_notifications_count: 0,
     mention_unread_notifications_count: 0,
@@ -88,6 +91,7 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     makeObservable(this, {
       // observables
       loader: observable.ref,
+      failedWorkspaceSlug: observable.ref,
       unreadNotificationsCount: observable,
       notifications: observable,
       currentNotificationTab: observable.ref,
@@ -141,9 +145,9 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
           }
         } else {
           if (this.filters.snoozed) {
-            return n.snoozed_till ? true : false;
+            return Boolean(n.snoozed_till);
           } else if (this.filters.archived) {
-            return n.archived_at ? true : false;
+            return Boolean(n.archived_at);
           } else {
             return true;
           }
@@ -237,7 +241,7 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     if (!workspaceSlug) return;
 
     set(this, "notifications", {});
-    this.getNotifications(workspaceSlug, ENotificationLoader.INIT_LOADER, ENotificationQueryParamType.INIT);
+    void this.getNotifications(workspaceSlug).catch(() => undefined);
   };
 
   /**
@@ -253,7 +257,7 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     if (!workspaceSlug) return;
 
     set(this, "notifications", {});
-    this.getNotifications(workspaceSlug, ENotificationLoader.INIT_LOADER, ENotificationQueryParamType.INIT);
+    void this.getNotifications(workspaceSlug).catch(() => undefined);
   };
 
   // actions
@@ -268,7 +272,7 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     if (!workspaceSlug) return;
 
     set(this, "notifications", {});
-    this.getNotifications(workspaceSlug, ENotificationLoader.INIT_LOADER, ENotificationQueryParamType.INIT);
+    void this.getNotifications(workspaceSlug).catch(() => undefined);
   };
 
   /**
@@ -339,12 +343,16 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     loader: TNotificationLoader = ENotificationLoader.INIT_LOADER,
     queryParamType: TNotificationQueryParamType = ENotificationQueryParamType.INIT
   ): Promise<TNotificationPaginatedInfo | undefined> => {
+    const request = ++this.latestListRequest;
     this.loader = loader;
+    this.failedWorkspaceSlug = undefined;
     try {
       const queryParams = this.generateNotificationQueryParams(queryParamType);
-      await this.getUnreadNotificationsCount(workspaceSlug);
+      if (loader === ENotificationLoader.MUTATION_LOADER) {
+        void this.getUnreadNotificationsCount(workspaceSlug).catch(() => undefined);
+      }
       const notificationResponse = await workspaceNotificationService.fetchNotifications(workspaceSlug, queryParams);
-      if (notificationResponse) {
+      if (notificationResponse && request === this.latestListRequest) {
         const { results, ...paginationInfo } = notificationResponse;
         runInAction(() => {
           if (results) {
@@ -355,10 +363,11 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
       }
       return notificationResponse;
     } catch (error) {
+      if (request === this.latestListRequest) runInAction(() => (this.failedWorkspaceSlug = workspaceSlug));
       console.error("WorkspaceNotificationStore -> getNotifications -> error", error);
       throw error;
     } finally {
-      runInAction(() => (this.loader = undefined));
+      if (request === this.latestListRequest) runInAction(() => (this.loader = undefined));
     }
   };
 

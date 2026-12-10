@@ -12,7 +12,7 @@ import { addDays, formatHm, formatMinutes, toDateKey } from "@plane/services";
 import type { TWorkSession } from "@plane/types";
 // hooks
 import { useUser } from "@/hooks/store/user";
-import { useWorkday } from "@/hooks/team-ops/use-workday";
+import { useWorkSessions } from "@/hooks/team-ops/use-workday";
 import { dayReportService } from "@/hooks/team-ops/use-day-report";
 // components
 import { ContributionGraph } from "../workday/contribution-graph";
@@ -93,7 +93,11 @@ export const PersonalHome = observer(function PersonalHome({ workspaceSlug }: Pr
   const { data: currentUser } = useUser();
   const today = toDateKey(new Date());
   const range = useMemo(() => ({ from: addDays(today, -89), to: today }), [today]);
-  const { sessions } = useWorkday(workspaceSlug, currentUser?.id, range.from, range.to);
+  const {
+    data: sessions,
+    error: sessionsError,
+    mutate: retrySessions,
+  } = useWorkSessions(workspaceSlug, currentUser?.id, range.from, range.to);
   const { data: summary } = useSWR(
     currentUser?.id ? `TEAM_OPS_HOME_REPORT_${workspaceSlug}_${currentUser.id}_${range.from}_${range.to}` : null,
     () => dayReportService.getSummary(workspaceSlug, { ...range, user: currentUser!.id })
@@ -121,9 +125,27 @@ export const PersonalHome = observer(function PersonalHome({ workspaceSlug }: Pr
 
         <MyTasks workspaceSlug={workspaceSlug} />
 
-        <section aria-label="Contribution activity" className="flex flex-col gap-4">
+        <section
+          aria-label="Contribution activity"
+          aria-busy={!sessions && !sessionsError}
+          className="flex flex-col gap-4"
+        >
           <h2 className="text-body-md-medium text-primary">Contribution activity</h2>
-          {months.length === 0 ? (
+          {!sessions ? (
+            sessionsError ? (
+              <button
+                type="button"
+                className="self-start text-body-sm-medium text-accent-primary"
+                onClick={() => void retrySessions()}
+              >
+                Could not load activity. Retry
+              </button>
+            ) : (
+              <p className="text-body-sm-regular text-tertiary" role="status">
+                Loading activity…
+              </p>
+            )
+          ) : months.length === 0 ? (
             <p className="text-body-sm-regular text-tertiary">Nothing finished yet. Start a task in Workday.</p>
           ) : (
             <ol className="flex flex-col gap-5">
