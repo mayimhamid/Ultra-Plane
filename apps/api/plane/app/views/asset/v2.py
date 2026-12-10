@@ -7,12 +7,13 @@ import uuid
 
 # Django imports
 from django.conf import settings
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.utils import timezone
 from django.db import IntegrityError
 from django.db.models import Q
 
 # Third party imports
+from botocore.exceptions import BotoCoreError, ClientError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -23,6 +24,7 @@ from plane.db.models import FileAsset, Workspace, Project, User, WorkspaceMember
 from plane.settings.storage import S3Storage
 from plane.app.permissions import allow_permission, ROLE
 from plane.utils.cache import invalidate_cache_directly
+from plane.utils.exception_logger import log_exception
 from plane.utils.path_validator import sanitize_filename
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
@@ -515,7 +517,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
 
 
 class StaticFileAssetEndpoint(BaseAPIView):
-    """This endpoint is used to get the signed URL for a static asset."""
+    """Serve static avatars from local object storage or redirect to a signed URL."""
 
     permission_classes = [AllowAny]
 
@@ -542,15 +544,31 @@ class StaticFileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        attributes = asset.attributes or {}
+        content_type = attributes.get("type")
+        if (
+            asset.entity_type == FileAsset.EntityTypeContext.USER_AVATAR
+            and settings.USE_MINIO
+            and settings.AWS_S3_ENDPOINT_URL
+            and request.method == "GET"
+            and "Range" not in request.headers
+            and isinstance(content_type, str)
+        ):
+            image_type = content_type.split(";", 1)[0].strip().lower()
+            if image_type in settings.INLINE_SAFE_MIME_TYPES:
+                response = self.get_local_avatar(asset, image_type)
+                if response is not None:
+                    return response
+
         # Get the presigned URL. Inline only for an allow-listed image type, which S3Storage
         # pins as the response Content-Type; any other type downloads.
         storage = S3Storage(request=request)
         # Generate a presigned URL to share an S3 object
         signed_url = storage.generate_presigned_url(
             object_name=asset.asset.name,
-            filename=asset.attributes.get("name"),
+            filename=attributes.get("name"),
             disposition="inline",
-            content_type=asset.attributes.get("type"),
+            content_type=content_type,
         )
         # Avatar URLs get a new asset ID when the user replaces the picture.
         response = HttpResponseRedirect(signed_url)
@@ -558,6 +576,31 @@ class StaticFileAssetEndpoint(BaseAPIView):
             max_age = min(300, max(0, storage.signed_url_expiration // 2))
             response["Cache-Control"] = f"private, max-age={max_age}"
         return response
+
+
+    def get_local_avatar(self, asset, content_type):
+        # The FileField uses the shared S3Storage client with the internal endpoint.
+        try:
+            avatar = asset.asset.storage.get_object(asset.asset.name)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                raise Http404 from exc
+            log_exception(exc)
+            return None
+        except BotoCoreError as exc:
+            log_exception(exc)
+            return None
+
+        return FileResponse(
+            avatar["Body"],
+            content_type=content_type,
+            headers={
+                "Cache-Control": "private, max-age=300",
+                "Content-Length": str(avatar["ContentLength"]),
+                "Content-Disposition": "inline",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
 
 class AssetRestoreEndpoint(BaseAPIView):
