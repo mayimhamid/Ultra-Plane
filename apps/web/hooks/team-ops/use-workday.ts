@@ -14,10 +14,16 @@ const workdayService = new WorkdayService();
 // After the last notification came into view, how long to wait before they are marked read.
 const SEEN_DELAY_MS = 400;
 
-export const useWorkSessions = (workspaceSlug: string, userId: string | undefined, from: string, to: string) => {
-  const rangeKey = userId ? `${workspaceSlug}_${userId}_${from}_${to}` : null;
+export const useWorkSessions = (
+  workspaceSlug: string,
+  userId: string | undefined,
+  from: string,
+  to: string,
+  lite = false
+) => {
+  const rangeKey = userId ? `${workspaceSlug}_${userId}_${from}_${to}${lite ? "_lite" : ""}` : null;
   return useSWR(rangeKey && `TEAM_OPS_SESSIONS_${rangeKey}`, () =>
-    workdayService.listSessions(workspaceSlug, { user: userId, from, to })
+    workdayService.listSessions(workspaceSlug, { user: userId, from, to, ...(lite ? { lite: "1" as const } : {}) })
   );
 };
 

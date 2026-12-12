@@ -83,12 +83,47 @@ def test_local_avatar_streams_from_storage_with_a_private_cache(local_avatar):
     assert response.status_code == 200
     assert response["Content-Type"] == "image/webp"
     assert response["Content-Length"] == str(len(pixels))
-    assert response["Cache-Control"] == "private, max-age=300"
+    assert response["Cache-Control"] == "private, max-age=86400, stale-while-revalidate=604800"
     assert response["X-Content-Type-Options"] == "nosniff"
     assert b"".join(response.streaming_content) == pixels
     response.close()
     assert body.closed
     get.assert_called_once_with(local_avatar.asset.name)
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "entity_type",
+    [
+        FileAsset.EntityTypeContext.PROJECT_COVER,
+        FileAsset.EntityTypeContext.WORKSPACE_LOGO,
+    ],
+)
+def test_local_cover_and_logo_stream_from_storage_with_long_cache(workspace, create_user, settings, entity_type):
+    settings.USE_MINIO = True
+    settings.AWS_S3_ENDPOINT_URL = "http://minio:9000"
+    asset = FileAsset.objects.create(
+        attributes={"name": "cover.webp", "type": "image/webp"},
+        asset=f"{workspace.id}/cover.webp",
+        workspace=workspace,
+        created_by=create_user,
+        entity_type=entity_type,
+        is_uploaded=True,
+    )
+    pixels = b"cover bytes"
+    body = BytesIO(pixels)
+    with mock.patch.object(
+        S3Storage, "get_object", return_value={"Body": body, "ContentLength": len(pixels), "ETag": '"abc"'}
+    ):
+        response = APIClient().get(asset.asset_url)
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/webp"
+    assert response["Cache-Control"] == "private, max-age=86400, stale-while-revalidate=604800"
+    assert response["ETag"] == '"abc"'
+    assert b"".join(response.streaming_content) == pixels
+    response.close()
 
 
 @pytest.mark.contract

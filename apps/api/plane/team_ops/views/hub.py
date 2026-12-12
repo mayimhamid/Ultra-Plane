@@ -256,8 +256,12 @@ class HubMessageDetailEndpoint(BaseAPIView):
         workspace = Workspace.objects.get(slug=slug)
         message = hub.edit_message(self._message(workspace, request, pk), request.user, request.data.get("body"))
         message = (
-            HubMessage.objects.select_related("author")
-            .prefetch_related("mentions__user", "attachments", "reactions__user")
+            HubMessage.objects.select_related("author__avatar_asset")
+            .prefetch_related(
+                Prefetch("mentions", queryset=HubMention.objects.select_related("user__avatar_asset")),
+                "attachments",
+                Prefetch("reactions", queryset=HubReaction.objects.select_related("user")),
+            )
             .get(pk=message.pk)
         )
         return Response(_message_payload(message, request.user))
@@ -285,8 +289,12 @@ class HubMessageReactionEndpoint(BaseAPIView):
             raise ParseError(detail="Choose an emoji.")
         hub.toggle_reaction(message, request.user, emoji)
         message = (
-            HubMessage.objects.select_related("author")
-            .prefetch_related("mentions__user", "attachments", "reactions__user")
+            HubMessage.objects.select_related("author__avatar_asset")
+            .prefetch_related(
+                Prefetch("mentions", queryset=HubMention.objects.select_related("user__avatar_asset")),
+                "attachments",
+                Prefetch("reactions", queryset=HubReaction.objects.select_related("user")),
+            )
             .get(pk=message.pk)
         )
         return Response(_message_payload(message, request.user))
@@ -305,8 +313,12 @@ class HubMessagePinEndpoint(BaseAPIView):
 
     def _answer(self, message, request):
         message = (
-            HubMessage.objects.select_related("author")
-            .prefetch_related("mentions__user", "attachments", "reactions__user")
+            HubMessage.objects.select_related("author__avatar_asset")
+            .prefetch_related(
+                Prefetch("mentions", queryset=HubMention.objects.select_related("user__avatar_asset")),
+                "attachments",
+                Prefetch("reactions", queryset=HubReaction.objects.select_related("user")),
+            )
             .get(pk=message.pk)
         )
         return Response(_message_payload(message, request.user))
@@ -332,8 +344,12 @@ class HubChannelPinsEndpoint(BaseAPIView):
         channel = hub.get_channel(workspace, pk, request.user)
         pins = (
             HubMessage.objects.filter(channel=channel, pinned_at__isnull=False, is_deleted=False)
-            .select_related("author")
-            .prefetch_related("mentions__user", "attachments", "reactions__user")
+            .select_related("author__avatar_asset")
+            .prefetch_related(
+                Prefetch("mentions", queryset=HubMention.objects.select_related("user__avatar_asset")),
+                "attachments",
+                Prefetch("reactions", queryset=HubReaction.objects.select_related("user")),
+            )
             .order_by("pinned_at")
         )
         return Response({"results": [_message_payload(m, request.user) for m in pins]})
@@ -384,7 +400,7 @@ class HubMentionEndpoint(BaseAPIView):
             HubMention.objects.filter(
                 user=request.user, message__channel__workspace=workspace, message__is_deleted=False
             )
-            .select_related("message", "message__author", "message__channel", "via_team")
+            .select_related("message", "message__author__avatar_asset", "message__channel", "via_team")
             .order_by("-created_at")[:50]
         )
         results = [

@@ -129,6 +129,18 @@ describe("WorkdayService tasks", () => {
     await expect(service.listSessions("acme", { from: "2027-01-01", to: "2027-01-07" })).rejects.toBe(networkError);
   });
 
+  it("passes lite=1 when listing sessions for Home", async () => {
+    const service = new WorkdayService("http://api.test");
+    const get = vi.spyOn(service, "get").mockResolvedValue({ data: { results: [] } } as never);
+
+    await service.listSessions("acme", { from: "2027-01-01", to: "2027-01-07", lite: "1" });
+
+    expect(get).toHaveBeenCalledWith(`${BASE}/work-sessions/`, {
+      params: { from: "2027-01-01", to: "2027-01-07", lite: "1" },
+      timeout: 12_000,
+    });
+  });
+
   it("asks for the relation graph of a module", async () => {
     const service = new WorkdayService("http://api.test");
     const get = vi.spyOn(service, "get").mockResolvedValue({ data: { issues: [], relations: [] } } as never);

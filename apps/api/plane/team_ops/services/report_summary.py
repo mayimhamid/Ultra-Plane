@@ -33,22 +33,26 @@ TOP_TASKS = 300
 MAX_TASK_ENTRIES = 40
 
 
-def summary(workspace, settings_row, user_ids, start, end, place=""):
+def summary(workspace, settings_row, user_ids, start, end, place="", lite=False):
     """Everything Control and the Dashboard show for `user_ids` from `start` to `end`.
 
     `place` (REMOTE, ONSITE or HYBRID) keeps only the people-days worked that way.
+    `lite=True` skips project/task breakdowns, calendar resolution, and issue progress for Home stats.
     """
     user_ids = list(user_ids)
     today = timezone.now().date()
-    entries = list(
-        DayReportEntry.objects.filter(
-            report__workspace=workspace,
-            report__user_id__in=user_ids,
-            report__date__gte=start,
-            report__date__lte=end,
-            report__deleted_at__isnull=True,
-        ).select_related("report", "issue", "issue__project", "issue__state", "micro_task")
+    entries_qs = DayReportEntry.objects.filter(
+        report__workspace=workspace,
+        report__user_id__in=user_ids,
+        report__date__gte=start,
+        report__date__lte=end,
+        report__deleted_at__isnull=True,
     )
+    if lite:
+        entries_qs = entries_qs.select_related("report")
+    else:
+        entries_qs = entries_qs.select_related("report", "issue", "issue__project", "issue__state", "micro_task")
+    entries = list(entries_qs)
     # Where each person worked each day, from the places of their rows.
     places = defaultdict(list)
     for entry in entries:
@@ -57,17 +61,23 @@ def summary(workspace, settings_row, user_ids, start, end, place=""):
     if place in ("REMOTE", "ONSITE", "HYBRID"):
         entries = [e for e in entries if day_kind.get((e.report.user_id, e.report.date)) == place]
 
-    reports = {
-        (r.user_id, r.date): r
-        for r in DayReport.objects.filter(workspace=workspace, user_id__in=user_ids, date__gte=start, date__lte=end)
-    }
-    plans = resolve_days(workspace, settings_row, user_ids, start, end)
-    names = {u.id: u for u in User.objects.filter(pk__in=user_ids)}
-
-    issue_ids = {e.issue_id for e in entries if e.issue_id}
-    micro_tasks = {e.micro_task_id: e.micro_task for e in entries if e.micro_task_id and e.micro_task}
-    issue_state = issue_progress(issue_ids)
-    micro_state = micro_progress(list(micro_tasks.values()))
+    names = {u.id: u for u in User.objects.filter(pk__in=user_ids).select_related("avatar_asset")}
+    if lite:
+        reports = {}
+        plans = {}
+        issue_ids = set()
+        issue_state = {}
+        micro_state = {}
+    else:
+        reports = {
+            (r.user_id, r.date): r
+            for r in DayReport.objects.filter(workspace=workspace, user_id__in=user_ids, date__gte=start, date__lte=end)
+        }
+        plans = resolve_days(workspace, settings_row, user_ids, start, end)
+        issue_ids = {e.issue_id for e in entries if e.issue_id}
+        micro_tasks = {e.micro_task_id: e.micro_task for e in entries if e.micro_task_id and e.micro_task}
+        issue_state = issue_progress(issue_ids)
+        micro_state = micro_progress(list(micro_tasks.values()))
 
     people = {}
     team_days = {
@@ -82,20 +92,21 @@ def summary(workspace, settings_row, user_ids, start, end, place=""):
         if user is None:
             continue
         expected = missing = sent = late = edits = 0
-        for day in plans.get(user_id, []):
-            date = day["date"]
-            report = reports.get((user_id, _date(date)))
-            works = day["is_working_day"] and day["mode"] not in NOT_EXPECTED
-            if works and _date(date) <= today:
-                expected += 1
-                if report is None or report.status != DayReport.Status.SUBMITTED:
-                    # Today is still open: only past days count as missing.
-                    if _date(date) < today:
-                        missing += 1
-            if report is not None:
-                sent += report.status == DayReport.Status.SUBMITTED
-                late += report.is_late
-                edits += report.edit_count
+        if not lite:
+            for day in plans.get(user_id, []):
+                date = day["date"]
+                report = reports.get((user_id, _date(date)))
+                works = day["is_working_day"] and day["mode"] not in NOT_EXPECTED
+                if works and _date(date) <= today:
+                    expected += 1
+                    if report is None or report.status != DayReport.Status.SUBMITTED:
+                        # Today is still open: only past days count as missing.
+                        if _date(date) < today:
+                            missing += 1
+                if report is not None:
+                    sent += report.status == DayReport.Status.SUBMITTED
+                    late += report.is_late
+                    edits += report.edit_count
         people[user_id] = {
             "user": {"id": str(user.id), "display_name": user.display_name, "avatar_url": user.avatar_url},
             "total_minutes": 0,
@@ -146,6 +157,13 @@ def summary(workspace, settings_row, user_ids, start, end, place=""):
             day["remote"] += mins
         elif entry.location == "ONSITE":
             day["onsite"] += mins
+
+        if lite:
+            if entry.issue_id:
+                person["tasks"].add(("issue", entry.issue_id))
+            elif entry.micro_task_id:
+                person["tasks"].add(("micro", entry.micro_task_id))
+            continue
 
         if entry.issue_id and entry.issue:
             project = entry.issue.project
@@ -211,51 +229,54 @@ def summary(workspace, settings_row, user_ids, start, end, place=""):
 
     # How each person's tasks are going, from all the time reported on them.
     for person in people.values():
-        for task_key in person["tasks"]:
-            status = tasks[task_key].get("status")
-            if tasks[task_key].get("finished"):
-                person["finished"] += 1
-            if status == SPEEDY:
-                person["speedy"] += 1
-            elif status == ON_TIME:
-                person["on_time"] += 1
-            elif status == OVERTIME:
-                person["overtime"] += 1
+        if not lite:
+            for task_key in person["tasks"]:
+                status = tasks[task_key].get("status")
+                if tasks[task_key].get("finished"):
+                    person["finished"] += 1
+                if status == SPEEDY:
+                    person["speedy"] += 1
+                elif status == ON_TIME:
+                    person["on_time"] += 1
+                elif status == OVERTIME:
+                    person["overtime"] += 1
         person["task_count"] = len(person.pop("tasks"))
 
     # Work items of these people that reached a Done state in the period (from Plane's states).
     completed = defaultdict(set)
-    for issue_id, assignee_id in (
-        Issue.issue_objects.filter(
-            workspace=workspace,
-            state__group="completed",
-            completed_at__date__gte=start,
-            completed_at__date__lte=end,
-            issue_assignee__assignee_id__in=user_ids,
-            issue_assignee__deleted_at__isnull=True,
+    if not lite:
+        for issue_id, assignee_id in (
+            Issue.issue_objects.filter(
+                workspace=workspace,
+                state__group="completed",
+                completed_at__date__gte=start,
+                completed_at__date__lte=end,
+                issue_assignee__assignee_id__in=user_ids,
+                issue_assignee__deleted_at__isnull=True,
+            )
+            .values_list("id", "issue_assignee__assignee_id")
+            .distinct()
+        ):
+            completed[assignee_id].add(issue_id)
+        # Also the work items a person reported time on, assigned to them or not.
+        done_reported = set(
+            Issue.issue_objects.filter(
+                pk__in=issue_ids, state__group="completed", completed_at__date__gte=start, completed_at__date__lte=end
+            ).values_list("id", flat=True)
         )
-        .values_list("id", "issue_assignee__assignee_id")
-        .distinct()
-    ):
-        completed[assignee_id].add(issue_id)
-    # Also the work items a person reported time on, assigned to them or not.
-    done_reported = set(
-        Issue.issue_objects.filter(
-            pk__in=issue_ids, state__group="completed", completed_at__date__gte=start, completed_at__date__lte=end
-        ).values_list("id", flat=True)
-    )
-    for entry in entries:
-        if entry.issue_id in done_reported:
-            completed[entry.report.user_id].add(entry.issue_id)
+        for entry in entries:
+            if entry.issue_id in done_reported:
+                completed[entry.report.user_id].add(entry.issue_id)
     for user_id, person in people.items():
         person["completed_tasks"] = len(completed.get(user_id, ()))
 
     rows = sorted(people.values(), key=lambda row: row["user"]["display_name"].lower())
     total = sum(row["total_minutes"] for row in rows)
     verdicts = {SPEEDY: 0, ON_TIME: 0, OVERTIME: 0}
-    for task in tasks.values():
-        if task.get("status") in verdicts:
-            verdicts[task["status"]] += 1
+    if not lite:
+        for task in tasks.values():
+            if task.get("status") in verdicts:
+                verdicts[task["status"]] += 1
     return {
         "from": start,
         "to": end,
@@ -285,8 +306,10 @@ def summary(workspace, settings_row, user_ids, start, end, place=""):
             }
             for day in team_days.values()
         ],
-        "projects": sorted(projects.values(), key=lambda row: -row["minutes"]),
-        "tasks": sorted(
+        "projects": [] if lite else sorted(projects.values(), key=lambda row: -row["minutes"]),
+        "tasks": []
+        if lite
+        else sorted(
             (
                 {
                     **task,

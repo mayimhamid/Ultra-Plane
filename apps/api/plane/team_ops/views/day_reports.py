@@ -276,7 +276,7 @@ class DayReportTeamEndpoint(BaseAPIView):
             places.setdefault(entry.report.user_id, []).append(entry.location)
             day_entries.setdefault(entry.report.user_id, []).append(entry)
         totals = {uid: sum(day_reports.counted_minutes(es).values()) for uid, es in day_entries.items()}
-        people = User.objects.filter(pk__in=ids)
+        people = User.objects.filter(pk__in=ids).select_related("avatar_asset")
         rows = [
             {
                 "user": {"id": str(p.id), "display_name": p.display_name, "avatar_url": p.avatar_url},
@@ -581,4 +581,5 @@ class DayReportSummaryEndpoint(BaseAPIView):
         else:
             return _forbidden()
         place = (request.query_params.get("place") or "").upper()
-        return Response(summary(workspace, access.settings, people, start, end, place))
+        lite = str(request.query_params.get("lite", "")).lower() in ("1", "true", "yes")
+        return Response(summary(workspace, access.settings, people, start, end, place, lite=lite))

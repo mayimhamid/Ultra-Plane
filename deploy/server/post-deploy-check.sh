@@ -72,6 +72,16 @@ fi
 
 echo "post-deploy-check: OK (api, worker and beat-worker use the settings of plane.env; WEB_URL=$expected_web)"
 
+# Warn when Gunicorn is still pinned to 1 worker on a multi-core server.
+api_container="$(docker compose -f docker-compose.yaml --env-file plane.env ps -q api 2>/dev/null | head -1)"
+if [ -n "$api_container" ]; then
+  workers="$(docker exec "$api_container" printenv GUNICORN_WORKERS 2>/dev/null || true)"
+  if [ "$workers" = "1" ]; then
+    echo "  WARN  api: GUNICORN_WORKERS is 1; concurrent API requests queue behind one worker." \
+      "Set GUNICORN_WORKERS: \${GUNICORN_WORKERS:-4} in docker-compose.yaml and GUNICORN_WORKERS=4 in plane.env, then recreate api." >&2
+  fi
+fi
+
 # Plane AI is optional: these lines only warn and never fail a deployment (Plane works without it).
 expected_ai="$(env_value PLANE_AI_URL)"
 if [ -n "$expected_ai" ]; then

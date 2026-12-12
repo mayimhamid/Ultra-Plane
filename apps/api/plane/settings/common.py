@@ -210,9 +210,10 @@ SITE_ID = 1
 AUTH_USER_MODEL = "db.User"
 
 # Database
+_db_conn_max_age = int(os.environ.get("CONN_MAX_AGE", "60"))
 if bool(os.environ.get("DATABASE_URL")):
     # Parse database configuration from $DATABASE_URL
-    DATABASES = {"default": dj_database_url.config()}
+    DATABASES = {"default": dj_database_url.config(conn_max_age=_db_conn_max_age, conn_health_checks=True)}
 else:
     DATABASES = {
         "default": {
@@ -222,6 +223,8 @@ else:
             "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
             "HOST": os.environ.get("POSTGRES_HOST"),
             "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": _db_conn_max_age,
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 
@@ -229,7 +232,11 @@ else:
 if os.environ.get("ENABLE_READ_REPLICA", "0") == "1":
     if bool(os.environ.get("DATABASE_READ_REPLICA_URL")):
         # Parse database configuration from $DATABASE_URL
-        DATABASES["replica"] = dj_database_url.parse(os.environ.get("DATABASE_READ_REPLICA_URL"))
+        DATABASES["replica"] = dj_database_url.parse(
+            os.environ.get("DATABASE_READ_REPLICA_URL"),
+            conn_max_age=_db_conn_max_age,
+            conn_health_checks=True,
+        )
     else:
         DATABASES["replica"] = {
             "ENGINE": "django.db.backends.postgresql",
@@ -238,6 +245,8 @@ if os.environ.get("ENABLE_READ_REPLICA", "0") == "1":
             "PASSWORD": os.environ.get("POSTGRES_READ_REPLICA_PASSWORD"),
             "HOST": os.environ.get("POSTGRES_READ_REPLICA_HOST"),
             "PORT": os.environ.get("POSTGRES_READ_REPLICA_PORT", "5432"),
+            "CONN_MAX_AGE": _db_conn_max_age,
+            "CONN_HEALTH_CHECKS": True,
         }
 
     # Database Routers

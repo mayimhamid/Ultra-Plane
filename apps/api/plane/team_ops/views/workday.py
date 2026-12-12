@@ -29,7 +29,7 @@ def _flag(value):
     return str(value).lower() in ("1", "true", "yes", "on")
 
 
-def _session_payload(session):
+def _session_payload(session, *, lite=False):
     issue = session.issue
     return {
         "id": session.id,
@@ -42,7 +42,7 @@ def _session_payload(session):
         "finished_at": session.finished_at,
         "duration_seconds": session.duration_seconds,
         "summary": session.summary,
-        "document_text": session.document_text,
+        "document_text": "" if lite else session.document_text,
         "no_document": session.no_document,
         "needs_attention": session.needs_attention,
         "attention_message": session.attention_message,
@@ -50,7 +50,9 @@ def _session_payload(session):
         "is_parallel": session.is_parallel,
         "break_seconds": session.break_seconds,
         "frozen_seconds": session.frozen_seconds,
-        "files": [
+        "files": []
+        if lite
+        else [
             {"id": a.id, "name": a.name, "content_type": a.content_type, "size": a.size}
             for a in session.attachments.all()
         ],
@@ -119,15 +121,16 @@ class WorkSessionListEndpoint(BaseAPIView):
         if not access.can_view_user(target_id):
             return _forbidden()
         user = User.objects.get(pk=target_id)
-        sessions = (
-            WorkSession.objects.filter(
-                workspace=workspace, user=user, finished_at__date__gte=start, finished_at__date__lte=end
-            )
-            .select_related("issue", "issue__project")
-            .prefetch_related("attachments")
-            .order_by("-finished_at")
-        )
-        return Response({"results": [_session_payload(s) for s in sessions]})
+        lite = _flag(request.query_params.get("lite"))
+        sessions = WorkSession.objects.filter(
+            workspace=workspace, user=user, finished_at__date__gte=start, finished_at__date__lte=end
+        ).select_related("issue", "issue__project")
+        if lite:
+            sessions = sessions.defer("document_text")
+        else:
+            sessions = sessions.prefetch_related("attachments")
+        sessions = sessions.order_by("-finished_at")
+        return Response({"results": [_session_payload(s, lite=lite) for s in sessions]})
 
 
 class WorkHeatmapEndpoint(BaseAPIView):

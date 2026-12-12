@@ -517,9 +517,16 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
 
 
 class StaticFileAssetEndpoint(BaseAPIView):
-    """Serve static avatars from local object storage or redirect to a signed URL."""
+    """Serve static images from local object storage or redirect to a signed URL."""
 
     permission_classes = [AllowAny]
+
+    STATIC_IMAGE_ENTITIES = (
+        FileAsset.EntityTypeContext.USER_AVATAR,
+        FileAsset.EntityTypeContext.USER_COVER,
+        FileAsset.EntityTypeContext.WORKSPACE_LOGO,
+        FileAsset.EntityTypeContext.PROJECT_COVER,
+    )
 
     def get(self, request, asset_id):
         # get the asset id
@@ -533,12 +540,7 @@ class StaticFileAssetEndpoint(BaseAPIView):
             )
 
         # Check if the entity type is allowed
-        if asset.entity_type not in [
-            FileAsset.EntityTypeContext.USER_AVATAR,
-            FileAsset.EntityTypeContext.USER_COVER,
-            FileAsset.EntityTypeContext.WORKSPACE_LOGO,
-            FileAsset.EntityTypeContext.PROJECT_COVER,
-        ]:
+        if asset.entity_type not in self.STATIC_IMAGE_ENTITIES:
             return Response(
                 {"error": "Invalid entity type.", "status": False},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -547,7 +549,7 @@ class StaticFileAssetEndpoint(BaseAPIView):
         attributes = asset.attributes or {}
         content_type = attributes.get("type")
         if (
-            asset.entity_type == FileAsset.EntityTypeContext.USER_AVATAR
+            asset.entity_type in self.STATIC_IMAGE_ENTITIES
             and settings.USE_MINIO
             and settings.AWS_S3_ENDPOINT_URL
             and request.method == "GET"
@@ -570,13 +572,12 @@ class StaticFileAssetEndpoint(BaseAPIView):
             disposition="inline",
             content_type=content_type,
         )
-        # Avatar URLs get a new asset ID when the user replaces the picture.
+        # Static asset URLs get a new asset ID whenever the image is replaced.
         response = HttpResponseRedirect(signed_url)
-        if asset.entity_type == FileAsset.EntityTypeContext.USER_AVATAR:
+        if asset.entity_type in self.STATIC_IMAGE_ENTITIES:
             max_age = min(300, max(0, storage.signed_url_expiration // 2))
             response["Cache-Control"] = f"private, max-age={max_age}"
         return response
-
 
     def get_local_avatar(self, asset, content_type):
         # The FileField uses the shared S3Storage client with the internal endpoint.
@@ -591,15 +592,20 @@ class StaticFileAssetEndpoint(BaseAPIView):
             log_exception(exc)
             return None
 
+        headers = {
+            "Cache-Control": "private, max-age=86400, stale-while-revalidate=604800",
+            "Content-Length": str(avatar["ContentLength"]),
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        }
+        etag = avatar.get("ETag")
+        if isinstance(etag, str) and etag:
+            headers["ETag"] = etag
+
         return FileResponse(
             avatar["Body"],
             content_type=content_type,
-            headers={
-                "Cache-Control": "private, max-age=300",
-                "Content-Length": str(avatar["ContentLength"]),
-                "Content-Disposition": "inline",
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=headers,
         )
 
 

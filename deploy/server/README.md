@@ -64,6 +64,10 @@ Then recreate the container with the wrapper (it always passes `plane.env`):
 The deploy job recreates `web` on every deployment but never rewrites the compose file or this Caddyfile, so
 the mount survives. If the server is rebuilt, copy the file again and add the volume.
 
+## Gunicorn workers (`GUNICORN_WORKERS`)
+
+The stock `docker-compose.yaml` sets `GUNICORN_WORKERS: 1`, which serializes all API requests through a single process. On a multi-core server, set `GUNICORN_WORKERS: ${GUNICORN_WORKERS:-4}` in `docker-compose.yaml` and `GUNICORN_WORKERS=4` in `plane.env`, then run `./plane-compose.sh up -d --force-recreate api`. `./post-deploy-check.sh` warns if `GUNICORN_WORKERS` is still `1`.
+
 ## Serving the site under more than one address
 
 `WEB_URL` is the main address. To open the same site under another one (a second hostname, a tunnel), list every
