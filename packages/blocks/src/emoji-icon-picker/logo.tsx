@@ -21,14 +21,19 @@ export type LogoProps = {
 };
 
 export function Logo({ logo, size = 16, type = "material" }: LogoProps) {
-  const isMaterialSymbolsFontLoaded = useFontFaceObserver([
-    {
-      family: "Material Symbols Rounded",
-      style: "normal",
-      weight: "normal",
-      stretch: "condensed",
-    },
-  ]);
+  const needsMaterialFont = Boolean(logo?.in_use === "icon" && logo.icon?.name && type !== "lucide");
+  const isMaterialSymbolsFontLoaded = useFontFaceObserver(
+    needsMaterialFont
+      ? [
+          {
+            family: "Material Symbols Rounded",
+            style: "normal",
+            weight: "normal",
+            stretch: "condensed",
+          },
+        ]
+      : []
+  );
 
   // Reusable loading skeleton
   const loadingSkeleton = <span style={{ height: size, width: size }} className="rounded-sm bg-layer-1" />;

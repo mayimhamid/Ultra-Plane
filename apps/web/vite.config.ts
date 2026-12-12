@@ -14,12 +14,61 @@ const viteEnv = Object.keys(process.env)
     return a;
   }, {});
 
-export default defineConfig(() => ({
+export default defineConfig(({ isSsrBuild }) => ({
   define: {
     "process.env": JSON.stringify(viteEnv),
   },
   build: {
     assetsInlineLimit: 0,
+    ...(!isSsrBuild
+      ? {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [
+                  {
+                    name: "framework",
+                    test: /node_modules[\\/](?:react|react-dom|react-router|scheduler|mobx|mobx-react|mobx-utils|swr|next-themes)[\\/]/,
+                    priority: 40,
+                  },
+                  {
+                    name: "heavy-vendor",
+                    test: /node_modules[\\/](?:@tiptap|prosemirror-[^\\/]+|recharts|d3-[^\\/]+|emoji-picker-react|lowlight|highlight\.js|katex)[\\/]/,
+                    priority: 35,
+                    entriesAware: true,
+                    entriesAwareMergeThreshold: 64_000,
+                    maxSize: 400_000,
+                  },
+                  {
+                    name: "ui-vendor",
+                    test: /node_modules[\\/](?:@makeplane[\\/]propel|@headlessui|@floating-ui|@radix-ui|@base-ui|lucide-react)[\\/]/,
+                    priority: 30,
+                    entriesAware: true,
+                    entriesAwareMergeThreshold: 64_000,
+                    maxSize: 350_000,
+                  },
+                  {
+                    name: "vendor",
+                    test: /node_modules[\\/]/,
+                    priority: 20,
+                    entriesAware: true,
+                    entriesAwareMergeThreshold: 48_000,
+                    maxSize: 350_000,
+                  },
+                  {
+                    name: "app-shared",
+                    minShareCount: 2,
+                    priority: 10,
+                    entriesAware: true,
+                    entriesAwareMergeThreshold: 48_000,
+                    maxSize: 350_000,
+                  },
+                ],
+              },
+            },
+          },
+        }
+      : {}),
   },
   plugins: [reactRouter(), tsconfigPaths({ projects: [path.resolve(__dirname, "tsconfig.json")] })],
   resolve: {

@@ -64,29 +64,27 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Fetches the files the page names (its screens' code) into the cache, a few at a time, skipping cached ones.
+// Fetches the files the page names (its screens' code) into the cache, one at a time, skipping cached ones.
 const warm = async (urls) => {
   const cache = await caches.open(CACHE);
   const queue = urls.filter((url) => typeof url === "string" && url.startsWith("/assets/"));
-  const worker = async () => {
-    while (queue.length) {
-      const url = queue.shift();
-      if (await cache.match(url)) continue;
-      try {
-        const response = await fetch(url, { credentials: "same-origin" });
-        if (response.ok && response.type === "basic") await cache.put(url, response);
-      } catch (error) {
-        return; // offline: stop, the next visit tries again
-      }
+  while (queue.length) {
+    const url = queue.shift();
+    if (await cache.match(url)) continue;
+    try {
+      const response = await fetch(url, { credentials: "same-origin" });
+      if (response.ok && response.type === "basic") await cache.put(url, response);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    } catch (error) {
+      return; // offline: stop, the next visit tries again
     }
-  };
-  await Promise.all([worker(), worker(), worker()]);
+  }
   await trim(cache);
 };
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "WARM" && Array.isArray(event.data.urls)) {
-    event.waitUntil(warm(event.data.urls.slice(0, 600)));
+    event.waitUntil(warm(event.data.urls.slice(0, 60)));
     return;
   }
   if (event.data && event.data.type === "CLEAR_CACHE") {

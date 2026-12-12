@@ -9,10 +9,16 @@ import { Button } from "@makeplane/propel/components/button";
 import {
   AUTO_UPDATE_DELAY_MS,
   CHECK_EVERY_MS,
+  MIN_CHECK_GAP_MS,
   RELEASE_PATTERN,
+  type TNetworkInformationLike,
+  WARM_DELAY_MS,
+  WARM_MAX_FILES,
   isRealRelease,
   markForcedReloadForRelease,
   shouldAutoReloadForRelease,
+  shouldRunReleaseCheck,
+  shouldWarmAssetsOnConnection,
 } from "./app-updater.helpers";
 
 const WORKER = "/team-ops-sw.js";
@@ -41,7 +47,7 @@ export const everydayFiles = (): string[] => {
     .__reactRouterManifest;
   const routes = manifest?.routes ?? {};
   const wanted = Object.values(routes).filter((route) =>
-    /team-ops|\(home\)\/page|\(projects\)\/page|\/issues|browse/i.test(route.id)
+    /\(home\)\/page$|team-ops\/page$|\(projects\)\/page$/i.test(route.id)
   );
   const files = new Set<string>();
   const add = (route: TManifestRoute | undefined) => {
@@ -50,7 +56,7 @@ export const everydayFiles = (): string[] => {
     }
   };
   wanted.forEach(add);
-  return [...files];
+  return [...files].slice(0, WARM_MAX_FILES);
 };
 
 const WARMED_KEY = "ultra-plane-warmed-release";
@@ -85,6 +91,8 @@ export function AppUpdater() {
   const [newRelease, setNewRelease] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const running = useRef<string | null>(null);
+  const lastCheckedAtRef = useRef<number>(0);
+  const isCheckingRef = useRef<boolean>(false);
 
   // The worker: caching and push. Only on a secure origin, and not in development (Vite serves live files).
   useEffect(() => {
@@ -93,6 +101,9 @@ export function AppUpdater() {
     // Once the page has settled, fetch the everyday screens ahead of time (once per release).
     const release = currentRelease();
     const warm = async () => {
+      if (document.visibilityState !== "visible") return;
+      const connection = (navigator as Navigator & { connection?: TNetworkInformationLike }).connection;
+      if (!shouldWarmAssetsOnConnection(connection)) return;
       const registration = await navigator.serviceWorker.ready;
       let warmed: string | null = null;
       try {
@@ -108,8 +119,27 @@ export function AppUpdater() {
         // ignore
       }
     };
-    const timeout = window.setTimeout(() => void warm(), 4000);
-    return () => window.clearTimeout(timeout);
+    let idleId: number | null = null;
+    let fallbackTimeout: number | null = null;
+    const timeout = window.setTimeout(() => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        idleId = win.requestIdleCallback(() => void warm(), { timeout: 5000 });
+      } else {
+        fallbackTimeout = window.setTimeout(() => void warm(), 1000);
+      }
+    }, WARM_DELAY_MS);
+    return () => {
+      window.clearTimeout(timeout);
+      if (fallbackTimeout !== null) window.clearTimeout(fallbackTimeout);
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId !== null && typeof win.cancelIdleCallback === "function") {
+        win.cancelIdleCallback(idleId);
+      }
+    };
   }, []);
 
   // In the installed app (home screen), iOS still zooms on a pinch: stop it, like a native app.
@@ -124,39 +154,46 @@ export function AppUpdater() {
     return () => document.removeEventListener("gesturestart", stop);
   }, []);
 
-  const check = useCallback(async () => {
-    if (!running.current) return;
-    if ("serviceWorker" in navigator) {
-      void navigator.serviceWorker
-        .getRegistration()
-        .then((registration) => registration?.update())
-        .catch(() => undefined);
-    }
+  const check = useCallback(async (force = false) => {
+    if (!running.current || isCheckingRef.current) return;
+    const now = Date.now();
+    if (!force && !shouldRunReleaseCheck(lastCheckedAtRef.current, now, MIN_CHECK_GAP_MS)) return;
+    isCheckingRef.current = true;
+    lastCheckedAtRef.current = now;
     try {
+      if ("serviceWorker" in navigator) {
+        void navigator.serviceWorker
+          .getRegistration()
+          .then((registration) => registration?.update())
+          .catch(() => undefined);
+      }
       const latest = await latestRelease();
       if (latest && latest !== running.current) setNewRelease(latest);
     } catch {
       // offline or the server is restarting: try again later
+    } finally {
+      isCheckingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     running.current = currentRelease();
     if (!running.current) return;
-    const interval = window.setInterval(check, CHECK_EVERY_MS);
+    const interval = window.setInterval(() => void check(), CHECK_EVERY_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();
     };
     const onFocus = () => void check();
+    const onOnline = () => void check(true);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
-    window.addEventListener("online", check);
-    void check();
+    window.addEventListener("online", onOnline);
+    void check(true);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener("online", check);
+      window.removeEventListener("online", onOnline);
     };
   }, [check]);
 
