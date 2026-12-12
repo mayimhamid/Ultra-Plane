@@ -23,7 +23,7 @@ export const NotificationsNavIcon = observer(function NotificationsNavIcon({ cla
     workspaceSlug ? () => getUnreadNotificationsCount(workspaceSlug.toString()) : null
   );
   const opsUnread = useOpsUnread(workspaceSlug?.toString());
-  const { channels, unreadMentions } = useHubChannels(workspaceSlug?.toString() ?? "");
+  const { channels, unreadMentions } = useHubChannels(workspaceSlug?.toString(), 30_000);
   const hubUnread = (channels ?? []).reduce((sum, channel) => sum + (channel.unread || 0), 0) + unreadMentions;
   const total =
     hubUnread +

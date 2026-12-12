@@ -651,3 +651,40 @@ class TestDashboardWorkday:
             "seconds": 0,
             "tasks": [],
         }
+
+
+@pytest.mark.contract
+class TestHomeLiteEndpoints:
+    def test_lite_work_sessions_omits_document_text_and_files(self, member_client, workspace, member, issue):
+        run_timer(workspace, member, issue, minutes=15)
+        finish(member_client, workspace, summary="Built widget", document_text="Detailed document body")
+        today = timezone.now().date()
+        query = {"from": str(today - timedelta(days=1)), "to": str(today + timedelta(days=1)), "lite": "1"}
+        response = member_client.get(url(workspace, "work-sessions/"), query)
+        assert response.status_code == status.HTTP_200_OK
+        (row,) = response.data["results"]
+        assert row["summary"] == "Built widget"
+        assert row["document_text"] == ""
+        assert row["files"] == []
+
+    def test_lite_day_report_summary_keeps_person_totals_and_skips_breakdowns(
+        self, member_client, workspace, member, issue
+    ):
+        today = timezone.now().date()
+        saved = member_client.put(
+            url(workspace, f"day-reports/{today}/"),
+            {"entries": [{"issue": str(issue.id), "minutes": 45, "location": "REMOTE", "finished": False}]},
+            format="json",
+        )
+        assert saved.status_code == status.HTTP_200_OK
+        response = member_client.get(
+            url(workspace, "day-reports/summary/"),
+            {"from": str(today), "to": str(today), "user": str(member.id), "lite": "1"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["projects"] == []
+        assert response.data["tasks"] == []
+        (person,) = response.data["people"]
+        assert person["entry_count"] == 1
+        assert person["task_count"] == 1
+        assert person["total_minutes"] == 45

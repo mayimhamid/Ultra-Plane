@@ -97,10 +97,10 @@ export const PersonalHome = observer(function PersonalHome({ workspaceSlug }: Pr
     data: sessions,
     error: sessionsError,
     mutate: retrySessions,
-  } = useWorkSessions(workspaceSlug, currentUser?.id, range.from, range.to);
+  } = useWorkSessions(workspaceSlug, currentUser?.id, range.from, range.to, true);
   const { data: summary } = useSWR(
-    currentUser?.id ? `TEAM_OPS_HOME_REPORT_${workspaceSlug}_${currentUser.id}_${range.from}_${range.to}` : null,
-    () => dayReportService.getSummary(workspaceSlug, { ...range, user: currentUser!.id })
+    currentUser?.id ? `TEAM_OPS_HOME_REPORT_${workspaceSlug}_${currentUser.id}_${range.from}_${range.to}_lite` : null,
+    () => dayReportService.getSummary(workspaceSlug, { ...range, user: currentUser!.id, lite: "1" })
   );
   const person = summary?.people.find((item) => item.user.id === currentUser?.id);
   const months = useMemo(() => groupByMonth(sessions ?? []), [sessions]);

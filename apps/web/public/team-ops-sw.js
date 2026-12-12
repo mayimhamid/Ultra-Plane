@@ -11,7 +11,9 @@
  * it then sends CLEAR_CACHE and reloads.
  */
 
-const CACHE = "ultra-plane-v2";
+const RELEASE = "__ULTRA_PLANE_RELEASE__";
+const HAS_RELEASE = RELEASE && !RELEASE.includes("ULTRA_PLANE_RELEASE");
+const CACHE = HAS_RELEASE ? `ultra-plane-v3-${RELEASE}` : "ultra-plane-v3";
 const SHELL = "/__app-shell__";
 // Old hashed files of earlier releases pile up; keep the newest ones only.
 const MAX_ASSETS = 1200;
@@ -21,6 +23,27 @@ self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
+const notifyOrReloadWindow = async (client) => {
+  const handled = await new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 1000);
+    channel.port1.onmessage = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    try {
+      client.postMessage({ type: "FORCE_UPDATE", release: RELEASE }, [channel.port2]);
+    } catch (error) {
+      clearTimeout(timer);
+      resolve(false);
+    }
+  });
+  // Tabs opened before this release do not listen for FORCE_UPDATE: reload them directly onto the new build.
+  if (!handled && "navigate" in client) {
+    await client.navigate(client.url).catch(() => undefined);
+  }
+};
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -29,6 +52,14 @@ self.addEventListener("activate", (event) => {
         names.filter((name) => name.startsWith("ultra-plane-") && name !== CACHE).map((name) => caches.delete(name))
       );
       await self.clients.claim();
+      if (HAS_RELEASE) {
+        const windows = await self.clients.matchAll({ type: "window" });
+        await Promise.all(
+          windows
+            .filter((client) => client.url.startsWith(self.location.origin))
+            .map((client) => notifyOrReloadWindow(client))
+        );
+      }
     })()
   );
 });

@@ -278,7 +278,7 @@ class WorkspaceIssueAPIEndpoint(BaseAPIView):
             .prefetch_related("assignees")
             .prefetch_related("labels")
             .order_by(self.kwargs.get("order_by", "-created_at"))
-        ).distinct()
+        )
 
     @extend_schema(
         operation_id="get_workspace_work_item",
@@ -356,7 +356,7 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
             .prefetch_related("assignees")
             .prefetch_related("labels")
             .order_by(self.kwargs.get("order_by", "-created_at"))
-        ).distinct()
+        )
 
     @work_item_docs(
         operation_id="list_work_items",
@@ -628,7 +628,7 @@ class IssueDetailAPIEndpoint(BaseAPIView):
             .prefetch_related("assignees")
             .prefetch_related("labels")
             .order_by(self.kwargs.get("order_by", "-created_at"))
-        ).distinct()
+        )
 
     @work_item_docs(
         operation_id="retrieve_work_item",

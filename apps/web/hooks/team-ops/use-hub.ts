@@ -18,11 +18,11 @@ const hubService = new HubService();
 const POLL_MS = 8000;
 
 /** The channels the caller belongs to, with unread counts. */
-export const useHubChannels = (workspaceSlug: string) => {
+export const useHubChannels = (workspaceSlug: string | undefined, refreshInterval = POLL_MS) => {
   const { data, error, isLoading, mutate } = useSWR(
-    `TEAM_OPS_HUB_CHANNELS_${workspaceSlug}`,
-    () => hubService.listChannels(workspaceSlug),
-    { refreshInterval: POLL_MS }
+    workspaceSlug ? `TEAM_OPS_HUB_CHANNELS_${workspaceSlug}` : null,
+    () => hubService.listChannels(workspaceSlug!),
+    { refreshInterval }
   );
   return { channels: data?.results, unreadMentions: data?.unread_mentions ?? 0, error, isLoading, refresh: mutate };
 };
@@ -224,11 +224,11 @@ export const useHubChannel = (workspaceSlug: string, channelId: string | null, o
 };
 
 /** Where the caller was tagged. */
-export const useHubMentions = (workspaceSlug: string, enabled: boolean) => {
+export const useHubMentions = (workspaceSlug: string, enabled: boolean, refreshInterval = POLL_MS) => {
   const { data, mutate } = useSWR(
     enabled ? `TEAM_OPS_HUB_MENTIONS_${workspaceSlug}` : null,
     () => hubService.listMentions(workspaceSlug),
-    { refreshInterval: POLL_MS }
+    { refreshInterval }
   );
   const markAllRead = useCallback(async () => {
     await hubService.markMentionsRead(workspaceSlug);

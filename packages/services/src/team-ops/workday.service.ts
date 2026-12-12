@@ -63,7 +63,7 @@ export class WorkdayService extends APIService {
 
   async listSessions(
     workspaceSlug: string,
-    params: { from: string; to: string; user?: string }
+    params: { from: string; to: string; user?: string; lite?: "1" }
   ): Promise<TWorkSession[]> {
     return this.get(`${this.base(workspaceSlug)}/work-sessions/`, { params, timeout: 12_000 })
       .then((response) => response?.data?.results)

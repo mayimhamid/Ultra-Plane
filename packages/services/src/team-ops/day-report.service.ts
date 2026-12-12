@@ -188,7 +188,7 @@ export class DayReportService extends APIService {
   /** What the team reported in a period: per person and day, projects and tasks. */
   async getSummary(
     workspaceSlug: string,
-    params: { from: string; to: string; team?: string; place?: string; user?: string }
+    params: { from: string; to: string; team?: string; place?: string; user?: string; lite?: "1" }
   ): Promise<TReportSummary> {
     return this.get(`${this.base(workspaceSlug)}/day-reports/summary/`, { params })
       .then((response) => response?.data)

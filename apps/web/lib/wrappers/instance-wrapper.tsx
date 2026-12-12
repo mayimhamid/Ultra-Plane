@@ -12,6 +12,7 @@ import { LogoSpinner } from "@/components/common/logo-spinner";
 import { InstanceNotReady, MaintenanceView } from "@/components/instance";
 // hooks
 import { useInstance } from "@/hooks/store/use-instance";
+import { useUser } from "@/hooks/store/user";
 
 type TInstanceWrapper = {
   children: ReactNode;
@@ -21,12 +22,19 @@ const InstanceWrapper = observer(function InstanceWrapper(props: TInstanceWrappe
   const { children } = props;
   // store
   const { isLoading, instance, error, fetchInstanceInfo } = useInstance();
+  const { fetchCurrentUser } = useUser();
 
   const { isLoading: isInstanceSWRLoading, error: instanceSWRError } = useSWR(
     "INSTANCE_INFORMATION",
     async () => await fetchInstanceInfo(),
     { revalidateOnFocus: false }
   );
+
+  // Kick off user/session hydration in parallel with instance info (deduped by SWR key with AuthenticationWrapper).
+  useSWR("USER_INFORMATION", async () => await fetchCurrentUser(), {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
 
   // loading state
   if ((isLoading || isInstanceSWRLoading) && !instance)

@@ -18,7 +18,7 @@ const when = (stamp: string) =>
 
 /** Home starts with where the person was tagged in the Hub, the unread ones highlighted. */
 export const HomeMentions = observer(function HomeMentions({ workspaceSlug }: { workspaceSlug: string }) {
-  const { mentions, markAllRead } = useHubMentions(workspaceSlug, true);
+  const { mentions, markAllRead } = useHubMentions(workspaceSlug, true, 30_000);
   const list = (mentions ?? []).slice(0, 5);
   const unread = (mentions ?? []).filter((mention) => !mention.read).length;
 

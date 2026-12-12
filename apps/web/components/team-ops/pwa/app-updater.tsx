@@ -6,23 +6,28 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@makeplane/propel/components/button";
+import {
+  AUTO_UPDATE_DELAY_MS,
+  CHECK_EVERY_MS,
+  RELEASE_PATTERN,
+  isRealRelease,
+  markForcedReloadForRelease,
+  shouldAutoReloadForRelease,
+} from "./app-updater.helpers";
 
 const WORKER = "/team-ops-sw.js";
-const CHECK_EVERY_MS = 5 * 60 * 1000;
-// Every build gets a new React Router manifest file; its name is the release.
-const RELEASE = /\/assets\/manifest-[A-Za-z0-9_-]+\.js/;
 
 /** The release this tab runs: React Router's manifest file, renamed by every build. `null` in development. */
 export const currentRelease = (): string | null => {
   const manifest = (window as unknown as { __reactRouterManifest?: { url?: string } }).__reactRouterManifest;
-  return manifest?.url && RELEASE.test(manifest.url) ? manifest.url : null;
+  return manifest?.url && RELEASE_PATTERN.test(manifest.url) ? manifest.url : null;
 };
 
 /** The release the server has now, from a fresh copy of the page. */
 export const latestRelease = async (): Promise<string | null> => {
   const response = await fetch(`/?release-check=${Date.now()}`, { cache: "no-store", credentials: "same-origin" });
   if (!response.ok) return null;
-  return (await response.text()).match(RELEASE)?.[0] ?? null;
+  return (await response.text()).match(RELEASE_PATTERN)?.[0] ?? null;
 };
 
 type TManifestRoute = { id: string; parentId?: string; module?: string; imports?: string[]; css?: string[] };
@@ -72,12 +77,12 @@ const clearCaches = async () => {
 };
 
 /**
- * Installs the app's service worker (caching, offline start, push) and watches for a new release.
- * When the server has a newer one than this tab runs, a message offers to apply it.
+ * Installs the app's service worker (caching, offline start, push) and forces an update when a new release deploys.
+ * Whenever the server or service worker reports a newer build than this tab runs, caches are cleared and the tab
+ * reloads automatically with a non-dismissible status banner.
  */
 export function AppUpdater() {
   const [newRelease, setNewRelease] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const running = useRef<string | null>(null);
 
@@ -121,6 +126,12 @@ export function AppUpdater() {
 
   const check = useCallback(async () => {
     if (!running.current) return;
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((registration) => registration?.update())
+        .catch(() => undefined);
+    }
     try {
       const latest = await latestRelease();
       if (latest && latest !== running.current) setNewRelease(latest);
@@ -136,47 +147,98 @@ export function AppUpdater() {
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();
     };
+    const onFocus = () => void check();
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("online", check);
     void check();
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", check);
     };
   }, [check]);
 
-  const update = async () => {
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "FORCE_UPDATE") return;
+      try {
+        event.ports?.[0]?.postMessage("ack");
+      } catch {
+        // ignore
+      }
+      if (isRealRelease(event.data.release) && running.current && event.data.release !== running.current) {
+        setNewRelease(event.data.release);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+
+  const update = useCallback(async (targetRelease?: string | null) => {
     setIsUpdating(true);
+    if (targetRelease) {
+      let storage: Storage | null = null;
+      try {
+        storage = window.sessionStorage;
+      } catch {
+        storage = null;
+      }
+      markForcedReloadForRelease(storage, targetRelease);
+    }
     try {
       await clearCaches();
     } finally {
       window.location.reload();
     }
-  };
+  }, []);
 
-  if (!newRelease || newRelease === dismissed) return null;
+  const canAutoReload = (() => {
+    if (!newRelease || newRelease === running.current) return false;
+    try {
+      return shouldAutoReloadForRelease(window.sessionStorage, newRelease);
+    } catch {
+      return false;
+    }
+  })();
+
+  useEffect(() => {
+    if (!newRelease || newRelease === running.current || !canAutoReload) return;
+    const timer = window.setTimeout(() => {
+      void update(newRelease);
+    }, AUTO_UPDATE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [newRelease, canAutoReload, update]);
+
+  if (!newRelease || newRelease === running.current) return null;
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role="alert"
+      aria-live="assertive"
       className="fixed bottom-4 left-1/2 z-[100] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-lg border border-accent-strong bg-surface-1 px-4 py-3 shadow-raised-200"
     >
       <div className="min-w-0">
-        <p className="text-body-sm-medium text-primary">A new version is ready</p>
-        <p className="text-body-xs-regular text-secondary">Update to get the latest changes. It takes a second.</p>
+        <p className="text-body-sm-medium text-primary">
+          {canAutoReload ? "Updating to the latest version…" : "A mandatory update is ready"}
+        </p>
+        <p className="text-body-xs-regular text-secondary">
+          {canAutoReload
+            ? "Applying the latest update automatically…"
+            : "Update required to continue using the latest version."}
+        </p>
       </div>
       <div className="flex gap-2">
         <Button
-          variant="ghost"
+          variant="primary"
           size="md"
           stretch="auto"
-          label="Later"
-          disabled={isUpdating}
-          onClick={() => setDismissed(newRelease)}
+          label="Update now"
+          loading={isUpdating}
+          onClick={() => void update(newRelease)}
         />
-        <Button variant="primary" size="md" stretch="auto" label="Update now" loading={isUpdating} onClick={update} />
       </div>
     </div>
   );

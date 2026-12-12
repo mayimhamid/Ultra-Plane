@@ -390,7 +390,7 @@ def team_status(workspace, user_ids, reference_user):
 
     now = timezone.now()
     start, end = day_window(today_in_timezone(reference_user.user_timezone), _zone(reference_user))
-    users = {u.id: u for u in User.objects.filter(pk__in=user_ids)}
+    users = {u.id: u for u in User.objects.filter(pk__in=user_ids).select_related("avatar_asset")}
     modes = {
         d.user_id: d.mode
         for d in WorkDay.objects.filter(

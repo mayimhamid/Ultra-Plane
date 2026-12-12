@@ -56,6 +56,12 @@ export interface IUserStore {
   projectsWithCreatePermissions: { [projectId: string]: number } | null;
 }
 
+const settlePromise = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ ok: true as const, value }),
+    (err: unknown) => ({ ok: false as const, err })
+  );
+
 export class UserStore implements IUserStore {
   // observables
   isAuthenticated: boolean = false;
@@ -115,13 +121,33 @@ export class UserStore implements IUserStore {
         this.isLoading = true;
         this.error = undefined;
       });
-      const user = await this.userService.currentUser();
+      const isGuestEntry =
+        typeof window !== "undefined" && /^\/($|sign-in|sign-up|accounts\/|god-mode)/.test(window.location.pathname);
+
+      let user: IUser;
+      if (!isGuestEntry) {
+        const profilePromise = settlePromise(this.userProfile.fetchUserProfile());
+        const settingsPromise = settlePromise(this.userSettings.fetchCurrentUserSettings());
+        const workspacesPromise = settlePromise(this.store.workspaceRoot.fetchWorkspaces());
+
+        user = await this.userService.currentUser();
+        if (user && user?.id) {
+          const results = await Promise.all([profilePromise, settingsPromise, workspacesPromise]);
+          const failed = results.find((result) => !result.ok);
+          if (failed && !failed.ok) throw failed.err;
+        }
+      } else {
+        user = await this.userService.currentUser();
+        if (user && user?.id) {
+          await Promise.all([
+            this.userProfile.fetchUserProfile(),
+            this.userSettings.fetchCurrentUserSettings(),
+            this.store.workspaceRoot.fetchWorkspaces(),
+          ]);
+        }
+      }
+
       if (user && user?.id) {
-        await Promise.all([
-          this.userProfile.fetchUserProfile(),
-          this.userSettings.fetchCurrentUserSettings(),
-          this.store.workspaceRoot.fetchWorkspaces(),
-        ]);
         runInAction(() => {
           this.data = user;
           this.isLoading = false;
