@@ -122,7 +122,8 @@ export class UserStore implements IUserStore {
         this.error = undefined;
       });
       const isGuestEntry =
-        typeof window !== "undefined" && /^\/($|sign-in|sign-up|accounts\/|god-mode)/.test(window.location.pathname);
+        typeof window !== "undefined" &&
+        /^\/(sign-in|sign-up|accounts\/|god-mode)(\/|$)/.test(window.location.pathname);
 
       let user: IUser;
       if (!isGuestEntry) {

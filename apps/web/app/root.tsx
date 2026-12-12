@@ -31,7 +31,7 @@ import { CustomErrorComponent } from "./error";
 import "@fontsource-variable/inter";
 import interVariableWoff2 from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 // oxlint-disable-next-line import/no-unassigned-import
-import "@fontsource/material-symbols-rounded";
+import "@fontsource/material-symbols-rounded/latin-400.css";
 // oxlint-disable-next-line import/no-unassigned-import
 import "@fontsource/ibm-plex-mono";
 

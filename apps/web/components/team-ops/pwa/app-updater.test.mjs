@@ -3,10 +3,13 @@ import { test } from "node:test";
 import {
   FORCED_RELOAD_KEY,
   FORCED_RELOAD_WINDOW_MS,
+  MIN_CHECK_GAP_MS,
   SW_RELEASE_PLACEHOLDER,
   isRealRelease,
   markForcedReloadForRelease,
   shouldAutoReloadForRelease,
+  shouldRunReleaseCheck,
+  shouldWarmAssetsOnConnection,
   stampServiceWorkerReleaseSource,
 } from "./app-updater.helpers.ts";
 
@@ -85,4 +88,24 @@ test("stampServiceWorkerReleaseSource stamps the manifest release ID and isRealR
   assert.equal(isRealRelease(`prefix-${SW_RELEASE_PLACEHOLDER}`), false);
   assert.equal(isRealRelease(""), false);
   assert.equal(isRealRelease("/assets/manifest-xyz999.js"), true);
+});
+
+test("shouldWarmAssetsOnConnection skips slow, high-RTT, or data-saver connections", () => {
+  assert.equal(shouldWarmAssetsOnConnection(null), true);
+  assert.equal(shouldWarmAssetsOnConnection(undefined), true);
+  assert.equal(shouldWarmAssetsOnConnection({ saveData: true, effectiveType: "4g", rtt: 50, downlink: 10 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "slow-2g", rtt: 100, downlink: 5 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "2g", rtt: 100, downlink: 5 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "3g", rtt: 100, downlink: 5 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "4g", rtt: 450, downlink: 5 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "4g", rtt: 150, downlink: 1.0 }), false);
+  assert.equal(shouldWarmAssetsOnConnection({ effectiveType: "4g", rtt: 150, downlink: 5.0 }), true);
+});
+
+test("shouldRunReleaseCheck enforces minimum gap between release checks", () => {
+  const now = 1_000_000;
+  assert.equal(shouldRunReleaseCheck(0, now), true);
+  assert.equal(shouldRunReleaseCheck(now - 5_000, now), false);
+  assert.equal(shouldRunReleaseCheck(now - (MIN_CHECK_GAP_MS - 1), now), false);
+  assert.equal(shouldRunReleaseCheck(now - MIN_CHECK_GAP_MS, now), true);
 });

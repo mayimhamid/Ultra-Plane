@@ -5,12 +5,45 @@
  */
 
 export const CHECK_EVERY_MS = 60 * 1000;
+export const MIN_CHECK_GAP_MS = 30 * 1000;
 export const AUTO_UPDATE_DELAY_MS = 1200;
+export const WARM_DELAY_MS = 30 * 1000;
+export const WARM_MAX_FILES = 40;
 // Every build gets a new React Router manifest file; its name is the release.
 export const RELEASE_PATTERN = /\/assets\/manifest-[A-Za-z0-9_-]+\.js/;
 export const SW_RELEASE_PLACEHOLDER = "__ULTRA_PLANE_RELEASE__";
 export const FORCED_RELOAD_KEY = "ultra-plane-forced-release";
 export const FORCED_RELOAD_WINDOW_MS = 2 * 60 * 1000;
+
+export type TNetworkInformationLike =
+  | {
+      saveData?: boolean;
+      effectiveType?: string;
+      rtt?: number;
+      downlink?: number;
+    }
+  | null
+  | undefined;
+
+export const shouldWarmAssetsOnConnection = (connection: TNetworkInformationLike): boolean => {
+  if (!connection) return true;
+  if (connection.saveData) return false;
+  if (
+    connection.effectiveType === "slow-2g" ||
+    connection.effectiveType === "2g" ||
+    connection.effectiveType === "3g"
+  ) {
+    return false;
+  }
+  if (typeof connection.rtt === "number" && connection.rtt > 400) return false;
+  if (typeof connection.downlink === "number" && connection.downlink > 0 && connection.downlink < 1.5) {
+    return false;
+  }
+  return true;
+};
+
+export const shouldRunReleaseCheck = (lastCheckedAt: number, now = Date.now(), minGapMs = MIN_CHECK_GAP_MS): boolean =>
+  lastCheckedAt <= 0 || now - lastCheckedAt >= minGapMs;
 
 export const isRealRelease = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && !value.includes(SW_RELEASE_PLACEHOLDER);
