@@ -4,19 +4,11 @@
  * See the LICENSE file for details.
  */
 
-import { useTheme } from "next-themes";
-// assets
-import LogoSpinnerDark from "@/app/assets/images/logo-spinner-dark.gif?url";
-import LogoSpinnerLight from "@/app/assets/images/logo-spinner-light.gif?url";
-
 export function LogoSpinner() {
-  const { resolvedTheme } = useTheme();
-
-  const logoSrc = resolvedTheme === "dark" ? LogoSpinnerDark : LogoSpinnerLight;
-
   return (
-    <div className="flex items-center justify-center">
-      <img src={logoSrc} alt="logo" className="h-6 w-auto object-contain sm:h-11" />
+    <div className="relative flex items-center justify-center" role="status" aria-label="Loading">
+      <img src="/icons/icon-192x192.png" alt="" className="size-6 rounded-md sm:size-11 sm:rounded-lg" />
+      <span className="absolute -inset-1.5 rounded-full border-2 border-current/20 border-t-current motion-safe:animate-spin" />
     </div>
   );
 }

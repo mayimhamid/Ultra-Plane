@@ -145,7 +145,9 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
         return <></>;
       }
     } else {
-      router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
+      const query = searchParams.toString();
+      const destination = query ? `${pathname}?${query}` : pathname;
+      router.push(`/?${new URLSearchParams({ next_path: destination })}`);
       return <></>;
     }
   }

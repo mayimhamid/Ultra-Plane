@@ -9,6 +9,8 @@ origin; any other host falls back to WEB_URL, so the Host header can never send 
 configured.
 """
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from django.http import HttpRequest
 
@@ -98,6 +100,11 @@ class TestBaseHost:
 
 
 class TestSafeRedirectKeepsThePath:
+    def test_hub_filters_stay_inside_the_return_path(self):
+        path = "/workspace/team-ops/hub/?section=mentions&filter=a%2Bb"
+        url = get_safe_redirect_url(base_url=TUNNEL, next_path=path, params={"page": "1"})
+        assert parse_qs(urlsplit(url).query) == {"next_path": [path], "page": ["1"]}
+
     def test_path_is_kept_on_the_tunnel(self):
         url = get_safe_redirect_url(base_url=TUNNEL, next_path="/smartfactory/")
         assert url == f"{TUNNEL}/?next_path=/smartfactory/"
